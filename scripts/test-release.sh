@@ -2,7 +2,7 @@
 # test-release.sh — release-dist.sh's build and package phases (the signing step runs between them)
 # for the host platform only, and the order of release.yml's steps. Prints PASS/FAIL per check;
 # exits non-zero on a FAIL.
-# shellcheck disable=SC2317 # the t_* checks are called by name through check()
+# shellcheck disable=SC2317,SC2329 # the t_* checks are called by name through check() (SC2317 in shellcheck < 0.11)
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
