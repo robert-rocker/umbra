@@ -52,7 +52,12 @@ func (f *rootRunner) RunInput(ctx context.Context, stdin, name string, args ...s
 	cmd := strings.TrimSpace(name + " " + strings.Join(args, " "))
 	f.calls = append(f.calls, cmd)
 	f.stdin = append(f.stdin, stdin)
-	if f.fail[name] {
+	// A package manager runs through sudo unless the tests run as root: fail it either way.
+	failed := name
+	if name == "sudo" && len(args) > 0 {
+		failed = args[0]
+	}
+	if f.fail[name] || f.fail[failed] {
 		// As ExecRunner: the command and its output, never stdin.
 		return "", fmt.Errorf("%s: exit status 1 (failed)", cmd)
 	}
