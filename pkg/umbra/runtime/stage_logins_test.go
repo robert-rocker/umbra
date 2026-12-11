@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -167,6 +168,9 @@ func privateSources() []umbra.MDSource {
 const repoFetch = `gh api repos/acme/rules/contents/docs/team.md -H Accept: application/vnd.github.raw`
 
 func TestPrivateSourcesFetchedAfterGhLogin(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("file modes and symlinks: not on Windows")
+	}
 	r := &loginRunner{
 		noise: "STDERR-NOISE\n",
 		fail:  map[string]string{ghStatus: "exit status 1"},
@@ -440,6 +444,9 @@ func TestMDFileNamesHaveOneMDSuffix(t *testing.T) {
 }
 
 func TestDirectWriteDoesNotFollowASymlink(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("file modes and symlinks: not on Windows")
+	}
 	dir := t.TempDir()
 	run := &stageRun{env: umbra.Environment{StateDir: dir}, runner: &noopRunner{}}
 	target := filepath.Join(dir, "setup", "md", mdFileName("gist:abc123"))

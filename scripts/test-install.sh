@@ -2,7 +2,7 @@
 # test-install.sh — install.sh against a fake release (no network, no root): umbra-tui is fetched
 # and verified with the other assets, arguments pass through, and a bare run ends in `umbra setup`
 # only when a terminal can be opened. Prints PASS/FAIL/SKIP per check; exits non-zero on a FAIL.
-# shellcheck disable=SC2317 # the t_* checks are called by name through check()
+# shellcheck disable=SC2317,SC2329 # the t_* checks are called by name through check() (SC2317 in shellcheck < 0.11)
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)

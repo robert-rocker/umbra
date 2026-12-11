@@ -299,7 +299,7 @@ func stubTUI(t *testing.T, tty bool, tui string) *[]string {
 	ttyAvailable = func() bool { return tty }
 	executable = func() (string, error) { return "/nowhere/umbra", nil }
 	lookPath = func(name string) (string, error) {
-		if tui != "" && name == "umbra-tui" {
+		if tui != "" && name == tuiName() {
 			return tui, nil
 		}
 		return "", exec.ErrNotFound
@@ -408,7 +408,7 @@ func TestOpenTUIFindsTheBinaryNextToUmbraThenOnPath(t *testing.T) {
 		t.Fatal("found a binary that is nowhere")
 	}
 	got, ok = openTUI(func(n string) (string, error) { return "/opt/bin/" + n, nil }, yes)
-	if !ok || got != "/opt/bin/umbra-tui" {
+	if !ok || got != "/opt/bin/"+tuiName() {
 		t.Fatalf("on PATH: %q %v", got, ok)
 	}
 }
