@@ -9,6 +9,10 @@ trap 'chmod -R u+w "$T" 2>/dev/null; rm -rf "$T"' EXIT
 fails=0
 check() { if eval "$2" >"$T/out" 2>&1; then echo "  ok   $1"; else echo "  FAIL $1"; sed 's/^/       /' "$T/out" | tail -n 5; fails=$((fails + 1)); fi; }
 id=(-c user.name=Test -c user.email=1+test@users.noreply.github.com)
+# The fixtures commit and tag with this identity whatever the machine's git config holds (a CI
+# runner has none). mirror.sh sets its own for the snapshot commits, which the checks assert.
+export GIT_AUTHOR_NAME=Test GIT_AUTHOR_EMAIL=1+test@users.noreply.github.com
+export GIT_COMMITTER_NAME=Test GIT_COMMITTER_EMAIL=1+test@users.noreply.github.com
 M=$T/mirrors/theme.git
 
 # A project whose mirror is already at its split pushes nothing, so a main push that does not
