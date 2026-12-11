@@ -299,7 +299,7 @@ func stubTUI(t *testing.T, tty bool, tui string) *[]string {
 	ttyAvailable = func() bool { return tty }
 	executable = func() (string, error) { return "/nowhere/umbra", nil }
 	lookPath = func(name string) (string, error) {
-		if tui != "" && name == "umbra-tui" {
+		if tui != "" && name == tuiName() {
 			return tui, nil
 		}
 		return "", exec.ErrNotFound
