@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -108,6 +109,9 @@ type rootSetup struct {
 
 func newRootSetup(t *testing.T, r *rootRunner, env map[string]string) rootSetup {
 	t.Helper()
+	if goruntime.GOOS == "windows" {
+		t.Skip("a root run hands files to another user (lchown): Linux only")
+	}
 	tmp := t.TempDir()
 	bin := filepath.Join(tmp, "bin")
 	ai := filepath.Join(tmp, "ai")

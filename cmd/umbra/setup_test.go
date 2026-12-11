@@ -408,7 +408,7 @@ func TestOpenTUIFindsTheBinaryNextToUmbraThenOnPath(t *testing.T) {
 		t.Fatal("found a binary that is nowhere")
 	}
 	got, ok = openTUI(func(n string) (string, error) { return "/opt/bin/" + n, nil }, yes)
-	if !ok || got != "/opt/bin/umbra-tui" {
+	if !ok || got != "/opt/bin/"+tuiName() {
 		t.Fatalf("on PATH: %q %v", got, ok)
 	}
 }

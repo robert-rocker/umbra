@@ -64,6 +64,9 @@ func useradds(calls []string) []string {
 }
 
 func TestEnsureCreatesTheUserInTheFamilysGroup(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("file modes: Windows has no 0440 sudoers files")
+	}
 	for _, c := range []struct {
 		family umbra.Distro
 		want   string
@@ -196,6 +199,9 @@ func TestSetWSLDefaultKeepsOtherLines(t *testing.T) {
 }
 
 func TestGrantSetupSudoIsRevoked(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("read-only sudoers drop-ins: Linux only")
+	}
 	root := t.TempDir()
 	r := &fakeRunner{}
 	revoke, err := GrantSetupSudo(context.Background(), r, root, "robert")
