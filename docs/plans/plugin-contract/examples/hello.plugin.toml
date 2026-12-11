@@ -1,0 +1,16 @@
+# The sample third-party plugin (C2): one command, one vault read, one data write.
+contract = 1
+name = "hello"
+version = "0.1.0"
+summary = { en = "Say hello and count the open tasks", es = "Saluda y cuenta las tareas abiertas" }
+modes = ["personal"]
+timeout_s = 5
+
+[[commands]]
+path = "greet"
+summary = { en = "Greet someone", es = "Saluda a alguien" }
+args = [{ name = "name", required = false }]
+
+[capabilities]
+vault_read = ["tasks/events/*.tsv"]
+data = true

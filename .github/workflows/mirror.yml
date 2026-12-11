@@ -1,0 +1,40 @@
+# Publishes each project of projects.tsv to its own repo (ADR 0045) through scripts/mirror.sh: the
+# project's split fast-forwards the mirror's main. When the monorepo restarted its history the
+# split has a new root, and the script adds one snapshot commit on top of the mirror's main
+# instead; it never forces, and refuses (pushing nothing) any other non-fast-forward.
+# Tags: a root tag "<repo>/vX.Y.Z" (e.g. omarchy-umbra-theme/vX.Y.Z) becomes tag "vX.Y.Z" on that
+# repo's split commit, where the repo's own release.yml runs (attestations need a public repo,
+# ADR 0038). Secret MIRROR_TOKEN: a fine-grained token with contents:write on the mirrors only.
+name: mirror
+
+on:
+  push:
+    branches: [main]
+    tags: ["*/v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mirror
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          # Without this, checkout's GITHUB_TOKEN stays in git's http.extraheader and wins over the
+          # MIRROR_TOKEN in the push URL: the push runs as github-actions[bot] and gets a 403.
+          persist-credentials: false
+      - name: split, check and push
+        env:
+          MIRROR_TOKEN: ${{ secrets.MIRROR_TOKEN }}
+          REF: ${{ github.ref }}
+        # scripts/mirror.sh: every push fast-forwards the mirror's main, either with the split
+        # itself or, when the split has a new root, with one snapshot commit; else nothing is pushed.
+        run: |
+          git update-ref "$REF" "$GITHUB_SHA"
+          scripts/mirror.sh "$REF"

@@ -1,0 +1,111 @@
+---
+// Hero concept A, "Totality": the light is behind the disc. The corona turns slowly and the disc
+// slides into place once on load. Transform and opacity only; the one light of the view.
+import Install from './Install.astro';
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+---
+
+<section class="hero eclipse not-content">
+  <div class="copy">
+    <p class="eyebrow">Umbra System · v1.0</p>
+    <h1>Dark by default.<br /><span>Sharp by design.</span></h1>
+    <p class="lead">One command sets up your shell, prompt, editor and tools on the Linux you already have. One palette everywhere. Every default has an exit.</p>
+    <Install />
+    <p class="links"><a href={`${base}/start/install/`}>Get started</a><a href={`${base}/philosophy/`}>Read the philosophy</a></p>
+  </div>
+  <div class="sky" aria-hidden="true">
+    <div class="halo"></div>
+    <div class="corona"></div>
+    <div class="disc"></div>
+    <div class="spark"></div>
+  </div>
+</section>
+
+<style>
+  .hero {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+    align-items: center;
+    gap: var(--u-space-7);
+    padding: var(--u-space-8) 0 var(--u-space-7);
+  }
+  .eyebrow {
+    margin: 0 0 var(--u-space-4);
+    font: 500 0.8125rem/1 var(--u-font-display);
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    color: var(--u-accent);
+  }
+  h1 {
+    margin: 0;
+    font: 700 clamp(2.5rem, 6.4vw, 4.75rem) / 1.02 var(--u-font-display);
+    letter-spacing: -0.01em;
+    color: var(--u-fg);
+  }
+  h1 span { color: var(--u-fg-muted); }
+  .lead {
+    max-width: 34rem;
+    margin: var(--u-space-5) 0 var(--u-space-6);
+    font-size: 1.125rem;
+    line-height: 1.6;
+    color: var(--u-fg);
+  }
+  .links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--u-space-5);
+    margin: var(--u-space-5) 0 0;
+    font: 500 0.875rem/1 var(--u-font-display);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  .links a { color: var(--u-accent); padding: var(--u-space-2) 0; }
+
+  .sky {
+    position: relative;
+    aspect-ratio: 1;
+    width: min(100%, 30rem);
+    justify-self: center;
+  }
+  .sky > div { position: absolute; border-radius: 50%; }
+  .halo {
+    inset: -8%;
+    background: var(--u-conic-corona);
+    filter: blur(56px);
+    opacity: 0.38;
+    animation: breathe 7s ease-in-out infinite alternate;
+  }
+  .corona {
+    inset: 12%;
+    background: var(--u-conic-corona);
+    animation: turn 48s linear infinite;
+  }
+  .disc {
+    inset: 14.5%;
+    background: var(--u-bg-deep);
+    animation: totality var(--u-slow) var(--u-ease) 0.15s both;
+  }
+  .spark {
+    top: 17%;
+    right: 20%;
+    width: 2.2%;
+    height: 2.2%;
+    background: var(--u-fg);
+    box-shadow: 0 0 18px 4px color-mix(in srgb, var(--u-fg) 60%, transparent);
+    animation: appear 0.6s var(--u-ease) 0.9s both;
+  }
+  @keyframes turn { to { transform: rotate(1turn); } }
+  @keyframes breathe { from { opacity: 0.26; } to { opacity: 0.44; } }
+  @keyframes totality { from { transform: translate(-14%, 10%); opacity: 0.6; } to { transform: translate(-1.2%, 1.2%); opacity: 1; } }
+  @keyframes appear { from { opacity: 0; } to { opacity: 1; } }
+
+  @media (max-width: 50rem) {
+    .hero { grid-template-columns: minmax(0, 1fr); padding-top: var(--u-space-6); gap: var(--u-space-5); }
+    .sky { order: -1; width: min(52vw, 14rem); justify-self: start; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .halo, .corona, .spark { animation: none; }
+    .disc { animation: none; transform: translate(-1.2%, 1.2%); }
+  }
+</style>

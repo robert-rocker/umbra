@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+# pre-commit — fast checks on what is staged. CI runs every check on every push (U3,
+# docs/plans/umbra-ui.md); this catches the common slips before they get there. Checks read the
+# staged content, not the working tree.
+#   1. no vault content and no secret-looking files (.env, .pem, .key)
+#   2. no real home path or personal e-mail address (scripts/lib/privacy.sh)
+#   3. bash -n, and shellcheck on the scripts CI shellchecks: the root's scripts/ and
+#      bootstrapper/scripts/shellcheck-files.txt
+#   4. relative links in staged Markdown (scripts/lib/doclinks.sh)
+#   5. go vet and go test -short for the packages of staged .go files
+#   6. generated themes are current when themes/ or brand/ is staged
+# A check whose tool is missing (shellcheck, go, python3) is skipped with a note; CI still runs it.
+# Tests: scripts/test-hook.sh, scripts/test-privacy.sh. Install: scripts/install-hooks.sh.
+set -euo pipefail
+
+cd "$(git rev-parse --show-toplevel)"
+
+mapfile -t staged < <(git diff --cached --name-only --diff-filter=ACMR)
+((${#staged[@]})) || exit 0
+
+# --- 1. private paths: stop at once --------------------------------------------------------------
+blocked=$(printf '%s\n' "${staged[@]}" | grep -E '^vault/|\.(env|pem|key)$' || true)
+if [[ -n $blocked ]]; then
+  echo "pre-commit: blocked, private path staged: $(head -n 1 <<<"$blocked")" >&2
+  exit 1
+fi
+
+# shellcheck source=../lib/privacy.sh disable=SC1091 # verify.sh runs shellcheck without -x
+. scripts/lib/privacy.sh
+# shellcheck source=../lib/doclinks.sh disable=SC1091
+. scripts/lib/doclinks.sh
+
+fails=0
+fail() { echo "pre-commit: $1" >&2; fails=$((fails + 1)); }
+skipped() { echo "pre-commit: skipped $1 ($2 not installed; CI runs it)" >&2; }
+staged_text() { git show ":$1"; }
+
+# Scripts CI shellchecks (scripts/verify.sh stage_syntax, bootstrapper/scripts/verify.sh new-code).
+checked_scripts=()
+if [ -f bootstrapper/scripts/shellcheck-files.txt ]; then
+  mapfile -t checked_scripts < <(grep -v -e '^#' -e '^$' bootstrapper/scripts/shellcheck-files.txt | sed 's|^|bootstrapper/|')
+fi
+is_checked_script() {
+  local s
+  [[ $1 =~ ^scripts/([^/]+\.sh|hooks/[^/]+|lib/[^/]+\.sh)$ ]] && return 0
+  for s in "${checked_scripts[@]}"; do [[ $1 == "$s" ]] && return 0; done
+  return 1
+}
+
+have_shellcheck=1
+command -v shellcheck >/dev/null || have_shellcheck=0
+go_files=()
+themes_staged=0
+
+for f in "${staged[@]}"; do
+  # --- 2. privacy (masked: file and line, never the match) --------------------------------------
+  lines=$(staged_text "$f" | privacy_lines "$UM_PRIVACY_HOME_RE" | paste -sd, -)
+  [[ -z $lines ]] || fail "home path in $f, line(s) $lines"
+  if ! privacy_email_skipped "$f"; then
+    lines=$(staged_text "$f" | privacy_lines "$UM_PRIVACY_EMAIL_RE" | paste -sd, -)
+    [[ -z $lines ]] || fail "e-mail address in $f, line(s) $lines"
+  fi
+
+  # --- 3. scripts -------------------------------------------------------------------------------
+  if is_checked_script "$f"; then
+    out=$(staged_text "$f" | bash -n 2>&1) || fail "bash -n $f: $(head -n 1 <<<"$out")"
+    if ((have_shellcheck)); then
+      out=$(staged_text "$f" | shellcheck -f gcc - 2>&1) || fail "shellcheck $f: $(head -n 1 <<<"$out")"
+    fi
+  fi
+
+  # --- 4. docs links ----------------------------------------------------------------------------
+  # web/src/content links to built routes, not files (web/scripts/links.mjs checks those).
+  if [[ $f == *.md && $f != web/src/content/* ]]; then
+    out=$(staged_text "$f" | doclinks_scan "$f") || fail "$out"
+  fi
+
+  [[ $f != *.go ]] || go_files+=("$f")
+  [[ $f != themes/* && $f != brand/* ]] || themes_staged=1
+done
+
+if ((!have_shellcheck)); then
+  for f in "${staged[@]}"; do
+    if is_checked_script "$f"; then skipped shellcheck shellcheck; break; fi
+  done
+fi
+
+# --- 5. go: vet and short tests, per module, for the staged packages -----------------------------
+if ((${#go_files[@]})); then
+  if command -v go >/dev/null; then
+    declare -A pkgs=()
+    for f in "${go_files[@]}"; do
+      d=$(dirname "$f")
+      m=$d
+      while [[ $m != . && ! -f $m/go.mod ]]; do m=$(dirname "$m"); done
+      [ -f "$m/go.mod" ] || continue
+      if [[ $d == "$m" ]]; then rel=.; elif [[ $m == . ]]; then rel=./$d; else rel=./${d#"$m"/}; fi
+      pkgs[$m]+=" $rel"
+    done
+    for m in "${!pkgs[@]}"; do
+      # shellcheck disable=SC2086 # the package list is split on purpose
+      out=$(cd "$m" && go vet ${pkgs[$m]} 2>&1 && go test -short ${pkgs[$m]} 2>&1) \
+        || fail "go ($m): $(grep -v '^#' <<<"$out" | head -n 1)"
+    done
+  else
+    skipped "go vet and go test" go
+  fi
+fi
+
+# --- 6. themes: generated files match the brand tokens (pure-Go compiler, ADR 0050) ---------------
+if ((themes_staged)); then
+  if command -v go >/dev/null; then
+    go run ./cmd/umbra theme check >/dev/null 2>&1 \
+      || fail "generated themes are stale: run go run ./cmd/umbra theme build"
+  else
+    skipped "the theme check" go
+  fi
+fi
+
+if ((fails)); then
+  echo "pre-commit: $fails problem(s). Fix them, or commit with --no-verify (CI still checks)." >&2
+  exit 1
+fi

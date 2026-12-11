@@ -1,0 +1,52 @@
+# Releases of umbra (ADR 0050, ADR 0066): a tag vX.Y.Z builds the assets install.sh and install.ps1
+# download (scripts/release-dist.sh in two phases), signs the Windows binaries between them when
+# SignPath is enabled, attests the provenance of the assets and publishes them.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+  id-token: write # the attestation
+  attestations: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: test before packaging
+        run: |
+          go vet ./...
+          go test -count=1 ./...
+          cd tui
+          go vet ./...
+          go test -count=1 ./...
+      - name: build the binaries
+        run: RELEASE_PHASE=build scripts/release-dist.sh "$GITHUB_REF_NAME" dist
+      - name: sign umbra.exe and umbra-tui.exe (SignPath)
+        if: vars.SIGNPATH_ENABLED == 'true'
+        run: |
+          # Add the SignPath action here after SignPath approves the project: it signs
+          # dist/stage/windows_*/umbra.exe and umbra-tui.exe in place, before they are zipped.
+          # Until then, enabling SIGNPATH_ENABLED by mistake must fail loudly.
+          echo "SIGNPATH_ENABLED is true but the SignPath action is not added yet" >&2
+          exit 1
+      - name: package the assets and checksums.txt
+        run: RELEASE_PHASE=package scripts/release-dist.sh "$GITHUB_REF_NAME" dist
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: ./dist/checksums.txt
+      - name: publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # A tag with a "-" (v3.1.0-rc.1) is a pre-release, so `latest` never resolves to it.
+          pre=
+          case "$GITHUB_REF_NAME" in *-*) pre=--prerelease ;; esac
+          gh release create "$GITHUB_REF_NAME" dist/* --title "Umbra $GITHUB_REF_NAME" --generate-notes $pre

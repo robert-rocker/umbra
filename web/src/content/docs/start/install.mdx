@@ -1,0 +1,71 @@
+---
+title: Install
+description: One checksum-verified command across Linux (Native & WSL), macOS, and Windows PowerShell.
+---
+import { Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+
+Umbra v2 ships a single zero-dependency static binary (`umbra`) with a Bubble Tea v2 frontend (`umbra-tui`) that `umbra setup` opens, universal dev/CLI tools via `mise`, and plain shared dotfiles in `config/`.
+
+<Tabs>
+  <TabItem label="Windows (PowerShell)">
+    In PowerShell 5.1 or PowerShell 7 (no admin required; never changes ExecutionPolicy):
+
+    ```powershell
+    irm https://raw.githubusercontent.com/robert-rocker/umbra-bootstrapper/main/install.ps1 | iex
+    ```
+
+    Downloads the SHA-256-verified `umbra.exe` and prints your plan. Pass `apply --mode personal|work` to reconcile PowerShell 7, Windows Terminal, `mise`, and shared configs.
+  </TabItem>
+  <TabItem label="Linux, WSL & macOS">
+    ```sh
+    curl -fsSL https://raw.githubusercontent.com/robert-rocker/umbra-bootstrapper/main/install.sh | bash
+    ```
+
+    Works on native Ubuntu/Debian, Arch, Fedora, Omarchy, WSL, and macOS (Apple Silicon & Intel). It downloads `umbra` and `umbra-tui`, checks them against `checksums.txt`, and ends by running `umbra setup`, which opens the TUI through `/dev/tty` (so it works inside `curl | bash`). With no terminal it stops after the install and tells you to run `umbra setup`.
+  </TabItem>
+  <TabItem label="Read it first">
+    ```sh
+    curl -fsSLo install.sh https://raw.githubusercontent.com/robert-rocker/umbra/main/install.sh
+    less install.sh
+    bash install.sh plan --mode work --theme lux
+    ```
+
+    This is the script the one-liner hands over to (`install.ps1` is next to it). It installs `umbra`, then runs `umbra plan`, which prints the plan and changes nothing else.
+  </TabItem>
+  <TabItem label="Plan only">
+    ```sh
+    umbra apply --mode work --theme void --dry-run
+    ```
+    Computes the full deterministic plan and config diff without writing to disk or running installers.
+  </TabItem>
+</Tabs>
+
+## What happens
+
+<Steps>
+
+1. The thin bootstrapper (`install.sh` or `install.ps1`) downloads the static `umbra` binary (and, on Linux and macOS, `umbra-tui`) and verifies its SHA-256 against `checksums.txt`.
+
+2. `umbra setup` opens the TUI. It asks everything first: the Mode (on a first run), the user, the shell, the theme, the profile and its tools, the AI tools and your own `.md` instruction files, whether to set up the Orchestrator, and which logins to do. It writes your answers to `~/.config/umbra/manifest.json` (see the [manifest](../../reference/configuration/#the-setup-manifest)) and shows what will change before it starts.
+
+3. It then runs the stages without asking more: user, base packages, shell, tools, configs, AI tools, agents, logins, report. Run as root, it creates your user and runs the rest as them; run as a person, it asks for `sudo` once. fish is the default shell, with fisher and pinned plugins; zsh is an option, and declining keeps bash. Ctrl+C stops at a stage boundary, and `umbra setup --resume` continues from there. You can script it with `umbra setup --manifest FILE --mode personal --json`.
+
+4. Run `umbra setup` again later to change your choices. It shows the difference first: tools you unticked are uninstalled, and configs you unticked get their backup restored.
+
+5. `umbra plan` inspects your OS, distro, package manager, shell, and installed tools and prints an ordered, deterministic plan. `umbra apply` is the advanced command that reconciles thin native OS primitives (`apt`/`pacman`/`dnf`, `brew`, or `winget`), universal CLI/dev tools via `mise`, plain shared configs from `config/` (with a SHA-256 state ledger and automatic backups), and OS hooks.
+
+6. `umbra doctor` verifies platform health and work-mode policy compliance. `umbra uninstall` cleanly removes managed files and restores original backups.
+
+</Steps>
+
+## Supported targets
+
+| Target | Native PM (Layer B) | Universal Tools (Layer A) | Page |
+|---|---|---|---|
+| Linux Native (Ubuntu/Debian, Arch, Fedora) | `apt`, `pacman`, `dnf` | `mise` | [Linux](../linux/) |
+| WSL (Ubuntu, Arch, Fedora) | `apt`, `pacman`, `dnf` + `/etc/wsl.conf` | `mise` | [WSL](../wsl/) |
+| Omarchy | `pacman` + additive Lua layer | `mise` | [Omarchy](../omarchy/) |
+| macOS (arm64, amd64) | Homebrew (`brew`) | `mise` | [Reference](../../reference/configuration/) |
+| Windows 11 (PowerShell 7) | `winget` + `$PROFILE` block | `mise` | [Reference](../../reference/configuration/) |
+
+Every command, flag, Mode, tool, and config is listed on the [reference page](../../reference/configuration/).

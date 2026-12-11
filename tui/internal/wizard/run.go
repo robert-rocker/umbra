@@ -1,0 +1,462 @@
+package wizard
+
+import (
+	"context"
+	"fmt"
+	"os/exec"
+	"strings"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/robert-rocker/umbra/pkg/umbra"
+	"github.com/robert-rocker/umbra/tui/internal/palette"
+)
+
+// The messages of a run. Setup runs in one tea.Cmd; its events and login requests reach the
+// model through a channel that waitForEvent reads and re-arms.
+type (
+	eventMsg struct{ ev umbra.Event }
+	loginMsg struct {
+		step  umbra.LoginStep
+		reply chan error // buffered: the answer never blocks, whoever is left to read it
+	}
+	loginDoneMsg struct{}
+	setupDoneMsg struct {
+		rep umbra.SetupReport
+		err error
+	}
+	windowsDoneMsg struct {
+		rep umbra.WindowsReport
+		err error
+	}
+	tickMsg time.Time
+
+	// Interrupted is a signal to the process: the same as Ctrl+C. A SIGINT is ignored while a
+	// login runs and for loginGrace after it, since the login's terminal sent it to the whole
+	// foreground group (the signal can reach the model after loginDoneMsg). Terminate (SIGTERM,
+	// SIGHUP) is never ignored: during a login it waits for the login to end, then cancels.
+	Interrupted struct{ Terminate bool }
+)
+
+// loginGrace is how long after a login a SIGINT is still taken as the login's.
+const loginGrace = 500 * time.Millisecond
+
+// runState is the part of a run the copies of the Model share.
+type runState struct {
+	ctx    context.Context
+	cancel context.CancelFunc
+	events chan tea.Msg
+}
+
+// stageNames are the ten stages, in run order; the table shows all of them from the start.
+var stageNames = []umbra.StageName{
+	umbra.StageDetect, umbra.StageUser, umbra.StageBase, umbra.StageShell, umbra.StageTools,
+	umbra.StageConfig, umbra.StageAI, umbra.StageAgents, umbra.StageLogins, umbra.StageReport,
+}
+
+// winPhases are the Windows phases, in run order.
+var winPhases = []string{"wsl_enable", "distro_install", "terminal"}
+
+// stageRow is one stage (or Windows phase) as the events show it.
+type stageRow struct {
+	name    string
+	status  string // pending, running, or the outcome
+	seconds float64
+	started time.Time
+}
+
+func newRows() []stageRow {
+	rows := make([]stageRow, len(stageNames))
+	for i, n := range stageNames {
+		rows[i] = stageRow{name: string(n), status: "pending"}
+	}
+	return rows
+}
+
+func newWinRows() []stageRow {
+	rows := make([]stageRow, len(winPhases))
+	for i, n := range winPhases {
+		rows[i] = stageRow{name: n, status: "pending"}
+	}
+	return rows
+}
+
+// send hands a run's message to the model; it never blocks the run for good: a cancelled run
+// drops what nobody will read.
+func (rs *runState) send(msg tea.Msg) bool {
+	if rs.ctx.Err() != nil {
+		return false
+	}
+	select {
+	case rs.events <- msg:
+		return true
+	case <-rs.ctx.Done():
+		return false
+	}
+}
+
+func newRunState() *runState {
+	ctx, cancel := context.WithCancel(context.Background())
+	return &runState{ctx: ctx, cancel: cancel, events: make(chan tea.Msg, eventBuffer)}
+}
+
+const eventBuffer = 256
+
+// startCmd runs Engine.Setup in a tea.Cmd. It returns the model's run state with the command.
+func (m Model) startCmd() (*runState, tea.Cmd) {
+	rs := newRunState()
+	ctx, cancel, send := rs.ctx, rs.cancel, rs.send
+	man := m.finalManifest()
+	opts := umbra.SetupOptions{
+		Mode: m.mode(), DryRun: m.dryRun, Resume: m.resume, Secrets: m.sec, Events: true, Until: m.until, Context: ctx,
+	}
+	eng := m.eng
+	opts.Login = func(step umbra.LoginStep) error {
+		reply := make(chan error, 1)
+		if !send(loginMsg{step: step, reply: reply}) {
+			return ctx.Err()
+		}
+		select {
+		case err := <-reply:
+			return err
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	return rs, func() tea.Msg {
+		defer close(rs.events)
+		defer cancel()
+		rep, err := eng.Setup(man, opts, func(ev umbra.Event) { send(eventMsg{ev: ev}) })
+		return setupDoneMsg{rep: rep, err: err}
+	}
+}
+
+// beginWindows shows the Running screen and runs Engine.WindowsSetup in a tea.Cmd; its events
+// (Phase "windows") fill the phase table.
+func (m Model) beginWindows() (Model, tea.Cmd) {
+	rs := newRunState()
+	man, eng := m.windowsManifest(), m.eng
+	m.screen, m.rows, m.run = ScreenRunning, newWinRows(), rs
+	start := func() tea.Msg {
+		defer close(rs.events)
+		defer rs.cancel()
+		rep, err := eng.WindowsSetup(man, func(ev umbra.Event) { rs.send(eventMsg{ev: ev}) })
+		return windowsDoneMsg{rep: rep, err: err}
+	}
+	return m, tea.Batch(start, waitForEvent(rs.events), tick())
+}
+
+// waitForEvent reads the next message of the run; a closed channel ends the loop.
+func waitForEvent(ch <-chan tea.Msg) tea.Cmd {
+	return func() tea.Msg {
+		msg, ok := <-ch
+		if !ok {
+			return nil
+		}
+		return msg
+	}
+}
+
+func tick() tea.Cmd {
+	return tea.Tick(time.Second, func(t time.Time) tea.Msg { return tickMsg(t) })
+}
+
+// loginCmd runs one login as its own process on the person's terminal and answers the callback
+// that is waiting for it. The command is an argv: it is never joined into a shell string.
+func (m Model) loginCmd(msg loginMsg) tea.Cmd {
+	if len(msg.step.Command) == 0 {
+		msg.reply <- fmt.Errorf("login %s: no command", msg.step.ID)
+		return nil
+	}
+	c := exec.Command(msg.step.Command[0], msg.step.Command[1:]...)
+	run := m.execFn
+	if run == nil {
+		run = tea.ExecProcess
+	}
+	return run(c, func(err error) tea.Msg {
+		msg.reply <- err
+		return loginDoneMsg{}
+	})
+}
+
+// onRunMsg handles the messages of a run; ok is false for any other message.
+func (m Model) onRunMsg(msg tea.Msg) (Model, tea.Cmd, bool) {
+	switch msg := msg.(type) {
+	case eventMsg:
+		if m.screen != ScreenRunning {
+			return m, nil, true // the report replaced the table
+		}
+		m.noteEvent(msg.ev, time.Now())
+		return m, waitForEvent(m.run.events), true
+	case loginMsg:
+		if err := m.run.ctx.Err(); err != nil { // asked after the cancel: answer, do not run it
+			msg.reply <- err
+			return m, waitForEvent(m.run.events), true
+		}
+		m.loggingIn = msg.step.ID
+		return m, tea.Batch(m.loginCmd(msg), waitForEvent(m.run.events)), true
+	case loginDoneMsg:
+		m.loggingIn, m.loginEnded = "", m.clock()
+		if m.termPending {
+			m.termPending = false
+			mm, cmd := m.cancelRun()
+			return mm, cmd, true
+		}
+		return m, nil, true
+	case tickMsg:
+		if m.screen != ScreenRunning {
+			return m, nil, true
+		}
+		return m, tick(), true
+	case Interrupted:
+		switch {
+		case msg.Terminate && m.loggingIn != "":
+			m.termPending = true
+			return m, nil, true
+		case !msg.Terminate && (m.loggingIn != "" || (!m.loginEnded.IsZero() && m.clock().Sub(m.loginEnded) < loginGrace)):
+			return m, nil, true // the login's own Ctrl+C
+		}
+		mm, cmd := m.cancelRun()
+		return mm, cmd, true
+	case setupDoneMsg:
+		m.rep, m.runErr = msg.rep, msg.err
+		if m.stopping {
+			m.aborted = true
+			return m, tea.Quit, true
+		}
+		m.screen = ScreenDone
+		return m, nil, true
+	case windowsDoneMsg:
+		// The Windows phases cannot be stopped midway (UAC, wsl.exe): a stop request only waited
+		// for them, and the outcome is shown either way, a pending restart included. A stopped
+		// run that is otherwise done exits 130, so umbra.exe does not hand off to the distro;
+		// the state stays Ready, and the next `umbra setup` continues.
+		m.winRep, m.winErr = msg.rep, msg.err
+		if m.stopping && msg.err == nil && !msg.rep.RestartNeeded {
+			m.aborted, m.winStopped = true, true
+		}
+		m.stopping = false
+		m.screen = ScreenDone
+		return m, nil, true
+	}
+	return m, nil, false
+}
+
+// cancelRun stops the run: it cancels the context Setup runs with (a login that waits returns,
+// the stages after the running one are not run) and leaves the quitting to setupDoneMsg, once
+// Setup has returned and the handoff has revoked its sudoers grant. A second request keeps
+// waiting: Setup is never abandoned.
+func (m Model) cancelRun() (Model, tea.Cmd) {
+	if m.run == nil || m.stopping {
+		return m, nil
+	}
+	m.stopping = true
+	m.run.cancel()
+	return m, nil
+}
+
+// noteEvent folds a stage event (on Windows, a phase event) into the table; every other event
+// is not the table's business.
+func (m *Model) noteEvent(ev umbra.Event, now time.Time) {
+	want := "stage"
+	if m.win {
+		want = "windows"
+	}
+	if ev.Phase != want {
+		return
+	}
+	status := ev.Status
+	if status == "start" {
+		status = "running"
+	}
+	for i := range m.rows {
+		r := &m.rows[i]
+		if r.name != ev.ActionID {
+			continue
+		}
+		r.status = status
+		if status == "running" {
+			r.started = now
+		} else {
+			r.seconds = ev.Seconds
+		}
+	}
+}
+
+func (m Model) viewRunning(b *strings.Builder, st palette.Styles) {
+	title, width := m.tr.Applying, 8
+	if m.win {
+		title, width = m.tr.WinApplying, 14
+	}
+	b.WriteString(st.Title.Render(title) + "\n\n")
+	now := time.Now()
+	for _, r := range m.rows {
+		style, secs := st.Muted, ""
+		switch r.status {
+		case "running":
+			style, secs = st.Normal, fmt.Sprintf("%.1fs", now.Sub(r.started).Seconds())
+		case "ok":
+			style, secs = st.OK, fmt.Sprintf("%.1fs", r.seconds)
+		case "partial", "skipped":
+			style, secs = st.Warn, fmt.Sprintf("%.1fs", r.seconds)
+		case "failed", "fail":
+			style, secs = st.Error, fmt.Sprintf("%.1fs", r.seconds)
+		}
+		b.WriteString(style.Render(fmt.Sprintf("%-*s %-8s %7s", width, r.name, r.status, secs)) + "\n")
+	}
+	if m.loggingIn != "" {
+		b.WriteString("\n" + st.Muted.Render(fmt.Sprintf(m.tr.LoginRunning, m.loggingIn)) + "\n")
+	}
+	if m.stopping {
+		b.WriteString("\n" + st.Warn.Render(m.tr.Stopping) + "\n")
+	} else {
+		b.WriteString("\n" + st.Muted.Render(m.tr.HelpRunning))
+	}
+}
+
+func clip(s string, n int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if len(s) > n {
+		return s[:n-1] + "…"
+	}
+	return s
+}
+
+// viewReport is the end screen: the stage table, the install time, what is still to do and the
+// doctor's verdict. Nothing here reads a secret: the report holds none.
+func (m Model) viewReport(b *strings.Builder, st palette.Styles) {
+	if m.win {
+		m.viewWinReport(b, st)
+		return
+	}
+	rep := m.rep
+	title, style := m.tr.DoneTitle, st.OK
+	if !rep.OK || m.runErr != nil {
+		title, style = m.tr.ReportFailed, st.Error
+	}
+	b.WriteString(style.Render(title) + "\n\n")
+	for _, s := range rep.Stages {
+		b.WriteString(st.Normal.Render(fmt.Sprintf("%-8s %-8s %6.1fs", s.Name, s.Status, s.Seconds)) + "\n")
+		for _, f := range s.Failures {
+			b.WriteString(st.Error.Render("           "+clip(f, 70)) + "\n")
+		}
+	}
+	b.WriteString("\n" + st.Normal.Render(fmt.Sprintf(m.tr.InstallTime, rep.Seconds)) + "\n")
+	if m.runErr != nil {
+		b.WriteString(st.Error.Render(clip(m.runErr.Error(), 100)) + "\n")
+	}
+	if len(rep.Pending) > 0 {
+		b.WriteString("\n" + st.Title.Render(m.tr.StillToDo) + "\n")
+		for _, p := range rep.Pending {
+			b.WriteString(st.Normal.Render("  - "+clip(p, 90)) + "\n")
+		}
+	}
+	if d := rep.Doctor; d != nil {
+		var pass, warn, fail int
+		for _, c := range d.Checks {
+			switch c.Status {
+			case umbra.CheckPass:
+				pass++
+			case umbra.CheckWarn:
+				warn++
+			case umbra.CheckFail:
+				fail++
+			}
+		}
+		b.WriteString("\n" + st.Title.Render(fmt.Sprintf(m.tr.DoctorLine, d.Mode, pass, warn, fail)) + "\n")
+		for _, c := range d.Checks {
+			if c.Status == umbra.CheckPass {
+				continue
+			}
+			b.WriteString(st.Warn.Render(fmt.Sprintf("  %-4s %s: %s", strings.ToUpper(string(c.Status)), c.Name, clip(c.Message, 70))) + "\n")
+		}
+	}
+	b.WriteString("\n" + st.Muted.Render(m.tr.HelpDone))
+}
+
+// viewWinReport is the Windows end screen: the phases, the restart or the distro Umbra goes on
+// in, the font and the hints. The hints only tell (ADR 0043, "Tell the user only"): Umbra never
+// writes Windows Terminal's settings.json.
+func (m Model) viewWinReport(b *strings.Builder, st palette.Styles) {
+	rep := m.winRep
+	switch {
+	case m.winErr != nil:
+		b.WriteString(st.Error.Render(m.tr.WinFailed) + "\n\n")
+	case rep.RestartNeeded:
+		b.WriteString(st.Warn.Render(m.tr.WinRestart) + "\n\n")
+	case m.winStopped:
+		b.WriteString(st.Warn.Render(m.tr.WinStopped) + "\n\n")
+	case rep.Distro != "":
+		b.WriteString(st.OK.Render(fmt.Sprintf(m.tr.WinDoneTitle, rep.Distro)) + "\n\n")
+	}
+	for _, p := range rep.Phases {
+		style := st.Normal
+		switch p.Status {
+		case "fail":
+			style = st.Error
+		case "skipped":
+			style = st.Muted
+		}
+		b.WriteString(style.Render(fmt.Sprintf("%-14s %-8s %6.1fs", p.Name, p.Status, p.Seconds)) + "\n")
+		if p.Message != "" {
+			b.WriteString(style.Render("                "+clip(p.Message, 100)) + "\n")
+		}
+	}
+	if m.winErr != nil {
+		b.WriteString("\n" + st.Error.Render(clip(m.winErr.Error(), 100)) + "\n")
+	}
+	if rep.Font != "" {
+		font := rep.Font
+		if rep.FontReason != "" {
+			font += " (" + rep.FontReason + ")"
+		}
+		b.WriteString("\n" + st.Normal.Render(fmt.Sprintf(m.tr.WinFont, font)) + "\n")
+	}
+	if len(rep.Hints) > 0 {
+		b.WriteString("\n" + st.Title.Render(m.tr.WinHints) + "\n")
+		for _, h := range rep.Hints {
+			b.WriteString(st.Normal.Render("  - "+h) + "\n")
+		}
+	}
+	b.WriteString("\n" + st.Muted.Render(m.tr.HelpDone))
+}
+
+// Failed reports whether the finished run did not succeed (the exit code is 1). On Windows only
+// a fatal phase (WindowsSetup's error) fails: a failed terminal phase is reported, not fatal.
+func (m Model) Failed() bool {
+	if m.screen != ScreenDone {
+		return false
+	}
+	if m.win {
+		return m.winErr != nil
+	}
+	return !m.rep.OK || m.runErr != nil
+}
+
+// ExitRestart is the exit code when Windows must restart before setup goes on (umbra.exe
+// prints the restart line and stops; it continues after the next sign-in).
+const ExitRestart = 10
+
+// ExitCode is the program's exit code: 130 when the person quit, 1 on an error or a failed
+// run, ExitRestart when Windows must restart, else 0 (on Windows, umbra.exe then hands off).
+func (m Model) ExitCode() int {
+	switch {
+	case m.aborted:
+		return 130
+	case m.err != nil, m.Failed():
+		return 1
+	case m.win && m.screen == ScreenDone && m.winRep.RestartNeeded:
+		return ExitRestart
+	}
+	return 0
+}
+
+// Report returns the finished run's report.
+func (m Model) Report() umbra.SetupReport { return m.rep }
+
+func (m Model) clock() time.Time {
+	if m.now != nil {
+		return m.now()
+	}
+	return time.Now()
+}

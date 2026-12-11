@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "theme": "umbra",
+  "profile": "full",
+  "tools": {},
+  "user": {"name": "umbra", "create": true},
+  "shell": {"name": "fish"},
+  "ai": {"tools": ["claude", "copilot", "opencode"], "md_sources": []},
+  "agents": {"orchestrator": true}
+}

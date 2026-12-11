@@ -1,0 +1,11 @@
+{"type":"invoke","contract":1,"run_id":"r-01","command":"greet","flags":{},"args":["Ana"],"ctx":{"lang":"es","mode":"personal","today":"2026-11-07","device":"pc","tty":true}}
+{"type":"host.call","id":1,"op":"vault.list","params":{"dir":"tasks/events"}}
+{"type":"host.result","id":1,"value":["tasks/events/pc.tsv"]}
+{"type":"host.call","id":2,"op":"vault.read","params":{"path":"tasks/events/pc.tsv"}}
+{"type":"host.result","id":2,"value":"#timestamp\tid\top\tfields\n2026-11-07T10:00:00.000Z\tk3f9\tadd\ttext=Renovar pasaporte\n"}
+{"type":"host.call","id":3,"op":"fs.write","params":{"path":"~/.bashrc","content":"x"}}
+{"type":"host.denied","id":3,"capability":"fs_write","scope":"~/.bashrc"}
+{"type":"host.call","id":4,"op":"data.write","params":{"path":"last.txt","content":"Ana"}}
+{"type":"host.result","id":4,"value":null}
+{"type":"out","stream":"stdout","text":"Hola, Ana. Tienes 1 tarea abierta.\n"}
+{"type":"result","code":0}

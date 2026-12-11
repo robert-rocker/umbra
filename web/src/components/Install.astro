@@ -1,0 +1,144 @@
+---
+// The install commands: Windows (WSL), Linux, and the Linux one read first, or run as a plan only. Works
+// without JS: then all four are shown one under the other.
+const raw = 'https://raw.githubusercontent.com/robert-rocker/umbra-bootstrapper';
+// The one-liner stays on umbra-bootstrapper (a stable URL that hands over); the script that runs is umbra's.
+const src = 'https://raw.githubusercontent.com/robert-rocker/umbra/main';
+const forms = [
+  { id: 'windows', label: 'Windows', note: 'PowerShell, as your normal user. Picks or creates a WSL distro.', code: `irm ${raw}/main/install.ps1 | iex` },
+  { id: 'quick', label: 'Linux', note: 'Linux, Omarchy, or inside a WSL distro. Follows the main branch.', code: `curl -fsSL ${raw}/main/install.sh | bash` },
+  { id: 'read', label: 'Read it first', note: 'The script the one-liner runs: download, read, then run.', code: `curl -fsSLo install.sh ${src}/install.sh\nless install.sh\nbash install.sh` },
+  { id: 'dry', label: 'Plan only', note: 'Installs umbra (checksum-verified), then prints the plan and changes nothing else.', code: `curl -fsSL ${raw}/main/install.sh | bash -s -- plan --mode work` },
+];
+const { compact = false } = Astro.props;
+---
+
+<div class:list={['install', { compact }]} data-install>
+  <div class="tabs" role="tablist" aria-label="Ways to install">
+    {forms.map((f, i) => (
+      <button type="button" role="tab" id={`tab-${f.id}`} aria-controls={`panel-${f.id}`} aria-selected={i === 0 ? 'true' : 'false'} tabindex={i === 0 ? 0 : -1}>{f.label}</button>
+    ))}
+  </div>
+  {forms.map((f, i) => (
+    <div class="panel" role="tabpanel" id={`panel-${f.id}`} aria-labelledby={`tab-${f.id}`} data-active={i === 0 ? '' : undefined}>
+      <pre tabindex="0"><code>{f.code}</code></pre>
+      <div class="row">
+        <span class="note">{f.note}</span>
+        <button type="button" class="copy" data-copy={f.code}>Copy</button>
+      </div>
+    </div>
+  ))}
+</div>
+
+<style>
+  .install {
+    border: var(--u-hairline);
+    background: var(--u-surface);
+    clip-path: var(--u-chamfer);
+    max-width: 44rem;
+  }
+  .tabs {
+    display: flex;
+    flex-wrap: wrap;
+    border-bottom: var(--u-hairline);
+    background: var(--u-bg-deep);
+  }
+  .tabs button {
+    appearance: none;
+    border: 0;
+    background: none;
+    color: var(--u-fg-muted);
+    font: 500 0.8125rem/1 var(--u-font-display);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    padding: var(--u-space-3) var(--u-space-4);
+    cursor: pointer;
+    box-shadow: inset 0 -2px 0 transparent;
+  }
+  .tabs button[aria-selected='true'] {
+    color: var(--u-fg);
+    box-shadow: inset 0 -2px 0 var(--u-accent);
+  }
+  .panel {
+    padding: var(--u-space-4);
+  }
+  /* With JS, only the active panel shows. */
+  .install[data-ready] .panel:not([data-active]) {
+    display: none;
+  }
+  pre {
+    margin: 0;
+    overflow-x: auto;
+    font: 400 0.875rem/1.7 var(--u-font-mono);
+    color: var(--u-fg);
+    background: none;
+    border: 0;
+    padding: 0 0 var(--u-space-2);
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--u-space-4);
+    margin-top: var(--u-space-3);
+  }
+  .note {
+    color: var(--u-fg-muted);
+    font-size: 0.875rem;
+  }
+  .copy {
+    appearance: none;
+    border: 0;
+    border-radius: var(--u-radius-input);
+    background: var(--u-accent);
+    color: var(--u-bg);
+    font: 600 0.8125rem/1 var(--u-font-display);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    padding: var(--u-space-2) var(--u-space-4);
+    min-height: 2.25rem;
+    cursor: pointer;
+    transition: transform var(--u-fast) var(--u-ease), opacity var(--u-fast) var(--u-ease);
+  }
+  .copy:hover {
+    transform: translateY(-1px);
+  }
+  .copy:active {
+    transform: translateY(0);
+    opacity: 0.85;
+  }
+</style>
+
+<script>
+  for (const box of document.querySelectorAll<HTMLElement>('[data-install]')) {
+    const tabs = [...box.querySelectorAll<HTMLButtonElement>('[role=tab]')];
+    const select = (tab: HTMLButtonElement, focus = false) => {
+      for (const t of tabs) {
+        const on = t === tab;
+        t.setAttribute('aria-selected', String(on));
+        t.tabIndex = on ? 0 : -1;
+        box.querySelector(`#${t.getAttribute('aria-controls')}`)?.toggleAttribute('data-active', on);
+      }
+      if (focus) tab.focus();
+    };
+    tabs.forEach((tab, i) => {
+      tab.addEventListener('click', () => select(tab));
+      tab.addEventListener('keydown', (e) => {
+        const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+        if (step) select(tabs[(i + step + tabs.length) % tabs.length], true);
+      });
+    });
+    box.setAttribute('data-ready', '');
+    for (const b of box.querySelectorAll<HTMLButtonElement>('[data-copy]')) {
+      b.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(b.dataset.copy ?? '');
+          b.textContent = 'Copied';
+        } catch {
+          b.textContent = 'Select and copy';
+        }
+        setTimeout(() => (b.textContent = 'Copy'), 1600);
+      });
+    }
+  }
+</script>

@@ -1,0 +1,3 @@
+# path	mirror (robert-rocker/<repo>)	visibility — omarchy-umbra-theme stays mirrored because
+# `omarchy theme install` expects a git repo whose root is the theme directory (ADR 0019, ADR 0050).
+themes/omarchy/umbra	omarchy-umbra-theme	public

@@ -1,0 +1,40 @@
+# The setup suite (setup v2 §8, ADR 0063): `umbra setup` from a release in fresh Ubuntu, Fedora
+# and Arch containers, per profile, timed. Run by hand only: it is slow, and the
+# suite runs anywhere with Docker, Podman or wslc (`go run ./cmd/umbra-e2e`).
+name: e2e
+
+on:
+  workflow_dispatch:
+    inputs:
+      distros:
+        description: "Distros, comma-separated: ubuntu, fedora, arch"
+        default: "ubuntu,fedora,arch"
+      baseline:
+        description: "Report the times without checking the limits"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: Build a linux/amd64 release
+        run: RELEASE_PLATFORMS=linux/amd64 scripts/release-dist.sh v0.0.0-e2e dist
+      - name: Run the suite
+        env:
+          DISTROS: ${{ inputs.distros }}
+          BASELINE: ${{ inputs.baseline && '--baseline' || '' }}
+        run: go run ./cmd/umbra-e2e --dist dist --runtime docker --distros "$DISTROS" $BASELINE --results results/setup.jsonl
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: e2e-results
+          path: results/setup.jsonl
+          retention-days: 30

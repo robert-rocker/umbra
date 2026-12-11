@@ -1,0 +1,74 @@
+# umbra ai as a first-party plugin (C5), written against contract 1 from the capability
+# inventory (core.md §10). Compiled into umbra; the same manifest is embedded and checked.
+contract = 1
+name = "ai"
+version = "0.1.0"
+first_party = true
+summary = { en = "Agents, profiles and the Standard", es = "Agentes, perfiles y el Standard" }
+modes = ["personal", "work"]
+timeout_s = 30
+
+[[commands]]
+path = "setup"
+summary = { en = "Install the Standard for your agents", es = "Instala el Standard para tus agentes" }
+flags = [
+  { long = "--agents", value = "list" },
+  { long = "--mode", value = "mode" },
+  { long = "--profile", value = "name" },
+  { long = "--work-email", value = "email" },
+  { long = "--set-git-email" },
+]
+# the interactive questions move to an internal/tui wizard that fills these flags (v1: no interactive plugins)
+
+[[commands]]
+path = "init"
+summary = { en = "Write the repo layer for a repository", es = "Escribe la capa del repo en un repositorio" }
+flags = [{ long = "--agents", value = "list" }]
+args = [{ name = "repo", required = false }]
+
+[[commands]]
+path = "status"
+summary = { en = "Mode, agents, profile and installed files", es = "Modo, agentes, perfil y archivos instalados" }
+
+[[commands]]
+path = "profile ls"
+summary = { en = "List profiles", es = "Lista los perfiles" }
+
+[[commands]]
+path = "profile use"
+summary = { en = "Set the default profile", es = "Elige el perfil por defecto" }
+args = [{ name = "name", required = true }]
+
+[[commands]]
+path = "profile run"
+summary = { en = "Launch the agent of a profile", es = "Abre el agente de un perfil" }
+args = [{ name = "name", required = false }, { name = "args", rest = true }]
+
+[[commands]]
+path = "route"
+summary = { en = "Recommend an agent per plan step", es = "Recomienda un agente por paso del plan" }
+args = [{ name = "plan", required = true }]
+
+[[commands]]
+path = "uninstall"
+summary = { en = "Remove exactly what setup wrote", es = "Quita exactamente lo que escribió setup" }
+
+[capabilities]
+config = true                                   # ~/.config/umbra/ai/ (ai.toml, profiles.toml move here in C5)
+data = true                                     # the install manifest of S1 lives here
+fs_write = [                                    # agent config, copied (S1), recorded in the install manifest
+  "~/.claude/rules/umbra-*", "~/.claude/skills/umbra-*/**", "~/.claude/agents/umbra-*",
+  "~/.gemini/config/rules/umbra-*", "~/.gemini/config/skills/umbra-*/**",
+]
+fs_write_arg = [
+  { arg = "repo", globs = [".claude/rules/umbra-*", ".github/instructions/umbra-*", ".github/prompts/*", ".github/agents/*", ".agents/rules/umbra-*"] },
+]
+proc_spawn = ["git"]                            # setup --set-git-email
+exec_after = ["claude", "agy", "code"]          # profile run hands the terminal to the agent after ai returns
+net = ["localhost:11435"]                       # Ollaya tie-break (local only, interview 15)
+env = ["TYPESAFE_*", "XDG_CONFIG_HOME"]
+
+[[services]]
+name = "context-db"
+kind = "mcp"
+command = ["uv", "run", "--directory", "~/.local/share/umbra/plugins/ai/context", "server.py"]

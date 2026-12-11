@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "umbra/plugin/messages.v1.json",
+  "title": "umbra plugin messages, contract 1 (one JSON object per line on the exec transport)",
+  "oneOf": [
+    { "$ref": "#/$defs/invoke" }, { "$ref": "#/$defs/host_call" }, { "$ref": "#/$defs/host_result" },
+    { "$ref": "#/$defs/host_denied" }, { "$ref": "#/$defs/out" }, { "$ref": "#/$defs/result" }
+  ],
+  "$defs": {
+    "invoke": {
+      "description": "core → plugin, once per run.",
+      "type": "object", "additionalProperties": false,
+      "required": ["type", "contract", "run_id", "command", "flags", "args", "ctx"],
+      "properties": {
+        "type": { "const": "invoke" }, "contract": { "const": 1 }, "run_id": { "type": "string" },
+        "command": { "type": "string", "description": "Path inside the plugin, e.g. \"route\"." },
+        "flags": { "type": "object", "additionalProperties": { "type": "array", "items": { "type": "string" } } },
+        "args": { "type": "array", "items": { "type": "string" } },
+        "ctx": { "type": "object", "additionalProperties": false, "required": ["lang", "mode", "today", "device"],
+          "properties": { "lang": { "enum": ["en", "es"] }, "mode": { "enum": ["personal", "work"] },
+            "today": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" }, "device": { "type": "string" },
+            "tty": { "type": "boolean", "description": "stdout of the user is a terminal (for formatting only; v1 plugins are never interactive)." } } }
+      }
+    },
+    "host_call": {
+      "description": "plugin → core. Calls are answered in order; one outstanding call at a time in v1.",
+      "type": "object", "additionalProperties": false, "required": ["type", "id", "op"],
+      "properties": {
+        "type": { "const": "host.call" }, "id": { "type": "integer", "minimum": 1 },
+        "op": { "enum": [
+          "vault.read", "vault.list", "vault.append", "vault.write",
+          "config.get", "config.set", "data.read", "data.write", "data.list",
+          "fs.write", "fs.remove", "proc.run", "net.request", "env.get", "notify.send"
+        ] },
+        "params": { "type": "object", "description": "Per op; see README §Operations." }
+      }
+    },
+    "host_result": {
+      "description": "core → plugin.",
+      "type": "object", "additionalProperties": false, "required": ["type", "id"],
+      "properties": { "type": { "const": "host.result" }, "id": { "type": "integer" }, "value": {},
+        "error": { "type": "string", "description": "The operation was allowed but failed (not found, I/O)." } }
+    },
+    "host_denied": {
+      "description": "core → plugin: the capability is not declared or does not cover the scope. Logged for doctor.",
+      "type": "object", "additionalProperties": false, "required": ["type", "id", "capability"],
+      "properties": { "type": { "const": "host.denied" }, "id": { "type": "integer" }, "capability": { "type": "string" }, "scope": { "type": "string" } }
+    },
+    "out": {
+      "description": "plugin → core: text for the user; the core prints it (stdout or stderr).",
+      "type": "object", "additionalProperties": false, "required": ["type", "stream", "text"],
+      "properties": { "type": { "const": "out" }, "stream": { "enum": ["stdout", "stderr"] }, "text": { "type": "string" } }
+    },
+    "result": {
+      "description": "plugin → core, last message.",
+      "type": "object", "additionalProperties": false, "required": ["type", "code"],
+      "properties": {
+        "type": { "const": "result" }, "code": { "type": "integer", "minimum": 0, "maximum": 125 },
+        "exec_after": { "type": "object", "additionalProperties": false, "required": ["cmd"],
+          "description": "Ask the core to exec a declared command once the plugin is gone (capability exec_after).",
+          "properties": { "cmd": { "type": "string" }, "args": { "type": "array", "items": { "type": "string" } }, "cwd": { "type": "string" } } }
+      }
+    }
+  }
+}

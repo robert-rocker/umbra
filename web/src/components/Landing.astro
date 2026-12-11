@@ -1,0 +1,208 @@
+---
+// The landing sections under the hero: what, why, how in three steps, the second-run proof,
+// platforms, and the two variants. Reveals use opacity and transform, once, when in view.
+import Terminal from './Terminal.astro';
+import Install from './Install.astro';
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+const steps = [
+  { n: '01', title: 'Run one command', text: 'From Windows it picks or creates a WSL distro. On Linux it detects Ubuntu, Arch or Omarchy and opens a menu with what fits.' },
+  { n: '02', title: 'Keep or untick', text: 'Every item has a default that works. Untick what you do not want, or pass --skip.' },
+  { n: '03', title: 'Run it again, any time', text: 'A second run changes nothing. Run it to add a component or to switch variant.' },
+];
+const principles = [
+  { title: 'Opinionated defaults, with exits', text: 'zsh, Starship, Neovim, zellij and the umbra variant work without questions. Each has a menu item, a variable, --skip, or ~/.zshrc.local.', href: '/concepts/exits/' },
+  { title: 'Layers that stand alone', text: 'The environment, the themes and the AI layer each work without the others. On Omarchy, Omarchy keeps its editor, terminal, fonts and updates.', href: '/concepts/layers/' },
+  { title: 'Personal and work, kept apart', text: 'Work Mode uses only the AI tools your company allows, reads only work-readable/, and connects no external MCP server.', href: '/concepts/modes/' },
+  { title: 'Privacy by structure', text: 'The vault is its own private repo. A pre-commit hook blocks vault paths and key files. Scanners print findings masked.', href: '/philosophy/#privacy-by-structure' },
+];
+const platforms = [
+  { name: 'WSL', detail: 'Ubuntu 24.04 and 26.04 · Arch', gets: 'Every component, WSL tuning, a Windows Terminal profile', href: '/start/wsl/' },
+  { name: 'Ubuntu and Arch', detail: 'native', gets: 'Every component, plus Ghostty and JetBrainsMono Nerd Font', href: '/start/linux/' },
+  { name: 'Omarchy', detail: 'theme and add-ons', gets: 'The Umbra theme, zsh and Starship. Omarchy keeps the rest', href: '/start/omarchy/' },
+];
+const swatches = ['bg-deep', 'bg', 'surface', 'border', 'fg-muted', 'fg', 'accent', 'accent-2', 'info', 'warn', 'ok', 'error'];
+---
+
+<div class="landing not-content">
+  <section class="band" data-reveal>
+    <p class="eyebrow">What it is</p>
+    <h2>A layer on the Linux you already have.</h2>
+    <p class="wide">Umbra is not a distro, a cloud service or an agent framework. It installs a shell, a prompt, an editor and a set of tools, themes them from one color map, and stays out of the way of everything else.</p>
+    <ol class="steps">
+      {steps.map((s) => (
+        <li>
+          <span class="n">{s.n}</span>
+          <h3>{s.title}</h3>
+          <p>{s.text}</p>
+        </li>
+      ))}
+    </ol>
+  </section>
+
+  <section class="band split" data-reveal>
+    <div>
+      <p class="eyebrow">Why trust it</p>
+      <h2>The second run changes nothing.</h2>
+      <p>Each release is installed twice in fresh Ubuntu and Arch containers, for the personal and the work Mode and for each variant. The second run must leave every file as it was and create no backups, or the release does not ship.</p>
+      <p><a href={`${base}/guides/verify/`}>How to verify what you run</a></p>
+    </div>
+    <Terminal start={0.2} />
+  </section>
+
+  <section class="band" data-reveal>
+    <p class="eyebrow">Why it is built this way</p>
+    <h2>Four rules decide what goes in.</h2>
+    <ul class="cards">
+      {principles.map((p) => (
+        <li>
+          <h3><a href={`${base}${p.href}`}>{p.title}</a></h3>
+          <p>{p.text}</p>
+        </li>
+      ))}
+    </ul>
+  </section>
+
+  <section class="band" data-reveal>
+    <p class="eyebrow">Where it runs</p>
+    <h2>Three targets, each tested.</h2>
+    <ul class="platforms">
+      {platforms.map((p) => (
+        <li>
+          <a href={`${base}${p.href}`}>
+            <span class="name">{p.name}</span>
+            <span class="detail">{p.detail}</span>
+            <span class="gets">{p.gets}</span>
+          </a>
+        </li>
+      ))}
+    </ul>
+    <p class="fine">Fedora, macOS and native Windows are planned, not supported. <a href={`${base}/roadmap/`}>See the roadmap</a>.</p>
+  </section>
+
+  <section class="band" data-reveal>
+    <p class="eyebrow">One palette</p>
+    <h2>Umbra is the dark one. Lux is the light one.</h2>
+    <p class="wide">This page uses the same color map as your terminal, prompt, editor and multiplexer. Switch the theme in the header to see lux; every text pairing in both meets WCAG AA.</p>
+    <ul class="swatches" aria-label="The roles of the current variant">
+      {swatches.map((s) => <li style={`--c: var(--u-${s})`}><span>{s}</span></li>)}
+    </ul>
+  </section>
+
+  <section class="band close" data-reveal>
+    <h2>Install it. Read it first if you like.</h2>
+    <Install />
+  </section>
+</div>
+
+<style>
+  .band {
+    padding: var(--u-space-8) 0;
+    border-top: var(--u-hairline);
+  }
+  .eyebrow {
+    margin: 0 0 var(--u-space-3);
+    font: 500 0.8125rem/1 var(--u-font-display);
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    color: var(--u-accent);
+  }
+  h2 {
+    margin: 0 0 var(--u-space-4);
+    font: 700 clamp(1.75rem, 3.6vw, 2.6rem) / 1.1 var(--u-font-display);
+    color: var(--u-fg);
+  }
+  h3 {
+    margin: 0 0 var(--u-space-2);
+    font: 500 1.125rem/1.3 var(--u-font-display);
+    color: var(--u-fg);
+  }
+  p { margin: 0 0 var(--u-space-4); line-height: 1.65; }
+  .wide { max-width: 44rem; font-size: 1.0625rem; }
+  .fine { margin-top: var(--u-space-5); color: var(--u-fg-muted); font-size: 0.9375rem; }
+  a { color: var(--u-accent); text-underline-offset: 0.2em; }
+
+  .steps, .cards, .platforms, .swatches { list-style: none; padding: 0; margin: var(--u-space-6) 0 0; display: grid; gap: var(--u-space-4); }
+  .steps { grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); }
+  .steps li, .cards li {
+    padding: var(--u-space-5);
+    background: var(--u-surface);
+    border: var(--u-hairline);
+    clip-path: var(--u-chamfer);
+  }
+  .steps p, .cards p { margin: 0; color: var(--u-fg-muted); font-size: 0.9375rem; }
+  .n {
+    display: block;
+    margin-bottom: var(--u-space-4);
+    font: 400 0.8125rem/1 var(--u-font-mono);
+    color: var(--u-accent-2);
+  }
+  .cards { grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); }
+  .cards a { color: var(--u-fg); text-decoration-color: var(--u-accent); }
+
+  .split {
+    display: grid;
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+    gap: var(--u-space-7);
+    align-items: center;
+  }
+
+  .platforms { grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); }
+  .platforms a {
+    display: grid;
+    gap: var(--u-space-2);
+    height: 100%;
+    padding: var(--u-space-5);
+    border: var(--u-hairline);
+    color: var(--u-fg);
+    text-decoration: none;
+    transition: transform var(--u-fast) var(--u-ease);
+  }
+  .platforms a:hover { transform: translateY(-2px); }
+  .name { font: 700 1.375rem/1.2 var(--u-font-display); }
+  .detail { font: 400 0.8125rem/1.4 var(--u-font-mono); color: var(--u-accent); }
+  .gets { color: var(--u-fg-muted); font-size: 0.9375rem; line-height: 1.5; }
+
+  .swatches { grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr)); gap: var(--u-space-2); }
+  .swatches li { border: var(--u-hairline); background: var(--u-bg); }
+  .swatches li::before { content: ''; display: block; height: 3.5rem; background: var(--c); border-bottom: var(--u-hairline); }
+  .swatches span { display: block; padding: var(--u-space-2); font: 400 0.75rem/1.4 var(--u-font-mono); color: var(--u-fg-muted); }
+
+  .close { text-align: left; }
+
+  /* Reveal: only when JS has marked the page, so nothing stays hidden without it. */
+  :global(html[data-reveal-ready]) [data-reveal] {
+    opacity: 0;
+    transform: translateY(14px);
+    transition: opacity var(--u-slow) var(--u-ease), transform var(--u-slow) var(--u-ease);
+  }
+  :global(html[data-reveal-ready]) [data-reveal][data-in] {
+    opacity: 1;
+    transform: none;
+  }
+  @media (max-width: 56rem) {
+    .split { grid-template-columns: minmax(0, 1fr); gap: var(--u-space-5); }
+    .band { padding: var(--u-space-7) 0; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    :global(html[data-reveal-ready]) [data-reveal] { opacity: 1; transform: none; transition: none; }
+  }
+</style>
+
+<script>
+  const items = document.querySelectorAll('[data-reveal]');
+  if ('IntersectionObserver' in window && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    document.documentElement.setAttribute('data-reveal-ready', '');
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          if (e.isIntersecting) {
+            e.target.setAttribute('data-in', '');
+            io.unobserve(e.target);
+          }
+        }
+      },
+      { rootMargin: '0px 0px -10% 0px' },
+    );
+    items.forEach((el) => io.observe(el));
+  }
+</script>

@@ -1,0 +1,614 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/robert-rocker/umbra/internal/wsl"
+	"github.com/robert-rocker/umbra/pkg/umbra"
+	"github.com/robert-rocker/umbra/pkg/umbra/runtime"
+)
+
+// fakeWinEngine answers WindowsState and WindowsSetup and records the manifest it got.
+type fakeWinEngine struct {
+	umbra.Engine
+	state    umbra.WindowsState
+	report   umbra.WindowsReport
+	got      *umbra.WindowsManifest
+	setupRan *bool
+}
+
+func (f fakeWinEngine) WindowsState() (umbra.WindowsState, error) { return f.state, nil }
+
+func (f fakeWinEngine) WindowsSetup(m umbra.WindowsManifest, _ umbra.EventHandler) (umbra.WindowsReport, error) {
+	*f.got = m
+	*f.setupRan = true
+	return f.report, nil
+}
+
+// winCall is one recorded wsl.exe run: its argv and what it read on stdin.
+type winCall struct {
+	name  string
+	args  []string
+	stdin string
+}
+
+// winRig is the faked Windows host of one test.
+type winRig struct {
+	tuiArgv  []string
+	calls    []winCall
+	manifest umbra.WindowsManifest
+	setupRan bool
+	eng      fakeWinEngine
+}
+
+func (r *winRig) factory() engineFactory {
+	r.eng.got, r.eng.setupRan = &r.manifest, &r.setupRan
+	return func(runtime.Options) (umbra.Engine, error) { return r.eng, nil }
+}
+
+// stubWindows makes the host Windows: tty is the terminal check, tuiRC the TUI's exit code,
+// linuxRC what the handoff (the last wsl.exe run) exits with, env the Windows environment and
+// version umbra.exe's version.
+func stubWindows(t *testing.T, tty bool, tuiRC, linuxRC int, env map[string]string, version string) *winRig {
+	t.Helper()
+	r := &winRig{}
+	oldWin, oldTTY, oldLook, oldExe, oldExec, oldWinExec, oldEnv, oldVer := isWindows, ttyAvailable, lookPath, executable, execProgram, winExec, getenv, Version
+	t.Cleanup(func() {
+		isWindows, ttyAvailable, lookPath, executable, execProgram, winExec, getenv, Version = oldWin, oldTTY, oldLook, oldExe, oldExec, oldWinExec, oldEnv, oldVer
+	})
+	isWindows = func() bool { return true }
+	ttyAvailable = func() bool { return tty }
+	executable = func() (string, error) { return "/nowhere/umbra.exe", nil }
+	lookPath = func(name string) (string, error) {
+		if strings.HasPrefix(name, "umbra-tui") {
+			return `C:\umbra\umbra-tui.exe`, nil
+		}
+		return "", exec.ErrNotFound
+	}
+	execProgram = func(path string, argv []string) (int, error) {
+		r.tuiArgv = argv
+		return tuiRC, nil
+	}
+	winExec = func(name string, args []string, in io.Reader, _, _ io.Writer) (int, error) {
+		c := winCall{name: name, args: args}
+		if in != nil {
+			b, _ := io.ReadAll(in)
+			c.stdin = string(b)
+		}
+		r.calls = append(r.calls, c)
+		if strings.HasPrefix(args[len(args)-1], "cat > ") {
+			return 0, nil
+		}
+		return linuxRC, nil
+	}
+	getenv = func(k string) string { return env[k] }
+	Version = version
+	return r
+}
+
+const installURL = "https://raw.githubusercontent.com/robert-rocker/umbra/main/install.sh"
+
+func noDoubleQuote(t *testing.T, calls []winCall) {
+	t.Helper()
+	for _, c := range calls {
+		for _, a := range c.args {
+			if strings.Contains(a, `"`) {
+				t.Fatalf("a wsl.exe argument holds a double quote: %q", a)
+			}
+		}
+	}
+}
+
+func TestWindowsSetupOpensTUIThenHandsOff(t *testing.T) {
+	r := stubWindows(t, true, 0, 0, nil, "v2.1.0")
+	r.eng.state = umbra.WindowsState{WSLEnabled: true, Theme: umbra.ThemeVoid, Distro: "Ubuntu-24.04", Ready: true}
+	var out, errBuf bytes.Buffer
+	if rc := run([]string{"setup"}, &out, &errBuf, r.factory()); rc != 0 {
+		t.Fatalf("rc=%d stderr=%s", rc, errBuf.String())
+	}
+	if !slices.Equal(r.tuiArgv, []string{"umbra-tui", "setup"}) {
+		t.Fatalf("TUI argv = %v", r.tuiArgv)
+	}
+	if r.setupRan {
+		t.Fatal("WindowsSetup ran: the TUI does the Windows phases")
+	}
+	script := "set -e; f=$(mktemp); curl -fsSL '" + installURL + "' -o $f; UMBRA_VERSION='v2.1.0' bash $f setup --theme 'void'"
+	if len(r.calls) != 1 || r.calls[0].name != "wsl.exe" || !slices.Equal(r.calls[0].args, wsl.HandoffArgs("Ubuntu-24.04", script)) {
+		t.Fatalf("wsl.exe calls = %+v", r.calls)
+	}
+
+	// --resume reaches the TUI.
+	r = stubWindows(t, true, 0, 0, nil, "v2.1.0")
+	r.eng.state = umbra.WindowsState{Distro: "Ubuntu-24.04", Ready: true}
+	if rc := run([]string{"setup", "--resume"}, &out, &errBuf, r.factory()); rc != 0 || !slices.Equal(r.tuiArgv, []string{"umbra-tui", "setup", "--resume"}) {
+		t.Fatalf("rc=%d TUI argv = %v", rc, r.tuiArgv)
+	}
+
+	// --theme reaches the TUI, which preselects it; --no-terminal does not: the TUI asks.
+	r = stubWindows(t, true, 0, 0, nil, "v2.1.0")
+	r.eng.state = umbra.WindowsState{Distro: "Ubuntu-24.04", Theme: umbra.ThemeLux, Ready: true}
+	if rc := run([]string{"setup", "--theme", "lux", "--no-terminal"}, &out, &errBuf, r.factory()); rc != 0 ||
+		!slices.Equal(r.tuiArgv, []string{"umbra-tui", "setup", "--theme", "lux"}) {
+		t.Fatalf("rc=%d TUI argv = %v", rc, r.tuiArgv)
+	}
+
+	// The TUI exited 0 but the Windows phases are not done: no handoff.
+	r = stubWindows(t, true, 0, 0, nil, "v2.1.0")
+	r.eng.state = umbra.WindowsState{Distro: "Ubuntu-24.04"}
+	errBuf.Reset()
+	if rc := run([]string{"setup"}, &out, &errBuf, r.factory()); rc != 1 || len(r.calls) != 0 ||
+		!strings.Contains(errBuf.String(), "umbra setup: Windows setup did not finish") {
+		t.Fatalf("rc=%d calls=%v stderr=%s", rc, r.calls, errBuf.String())
+	}
+
+	// Another TUI exit code is passed on.
+	r = stubWindows(t, true, 4, 0, nil, "v2.1.0")
+	if rc := run([]string{"setup"}, &out, &errBuf, r.factory()); rc != 4 || len(r.calls) != 0 {
+		t.Fatalf("rc=%d calls=%v", rc, r.calls)
+	}
+}
+
+func TestTUIRestartPendingExitsZeroWithMessage(t *testing.T) {
+	r := stubWindows(t, true, 10, 0, nil, "v2.1.0")
+	var out, errBuf bytes.Buffer
+	if rc := run([]string{"setup"}, &out, &errBuf, r.factory()); rc != 0 {
+		t.Fatalf("rc=%d stderr=%s", rc, errBuf.String())
+	}
+	if out.String() != "Restart Windows; Umbra continues after you log in.\n" || len(r.calls) != 0 {
+		t.Fatalf("stdout=%q calls=%v", out.String(), r.calls)
+	}
+
+	// Unattended, a pending restart prints the same line.
+	r = stubWindows(t, false, 0, 0, nil, "v2.1.0")
+	r.eng.report = umbra.WindowsReport{RestartNeeded: true}
+	out.Reset()
+	if rc := run([]string{"setup", "--distro", "ubuntu"}, &out, &errBuf, r.factory()); rc != 0 ||
+		!strings.Contains(out.String(), "Restart Windows; Umbra continues after you log in.\n") || len(r.calls) != 0 {
+		t.Fatalf("rc=%d stdout=%q calls=%v", rc, out.String(), r.calls)
+	}
+
+	// With --json: one object on stdout, the line on stderr.
+	r = stubWindows(t, false, 0, 0, nil, "v2.1.0")
+	r.eng.report = umbra.WindowsReport{RestartNeeded: true}
+	out.Reset()
+	errBuf.Reset()
+	if rc := run([]string{"setup", "--distro", "ubuntu", "--json"}, &out, &errBuf, r.factory()); rc != 0 {
+		t.Fatalf("rc=%d stderr=%s", rc, errBuf.String())
+	}
+	var got struct {
+		Windows   umbra.WindowsReport `json:"windows"`
+		LinuxExit *int                `json:"linux_exit"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &got); err != nil || !got.Windows.RestartNeeded || got.LinuxExit != nil ||
+		!strings.Contains(out.String(), `"linux_exit":null`) {
+		t.Fatalf("stdout=%s err=%v", out.String(), err)
+	}
+	if !strings.Contains(errBuf.String(), "Restart Windows; Umbra continues after you log in.") {
+		t.Fatalf("stderr=%s", errBuf.String())
+	}
+}
+
+func TestUnattendedHandoffScript(t *testing.T) {
+	env := map[string]string{"UMBRA_REPO": "me/fork", "UMBRA_RELEASE_URL": "file:///mnt/c/dist"}
+	r := stubWindows(t, false, 0, 0, env, "v2.1.0")
+	r.eng.report = umbra.WindowsReport{Distro: "FedoraLinux-42"}
+	var out, errBuf bytes.Buffer
+	if rc := run([]string{"setup", "--distro", "fedora", "--theme", "lux", "--no-terminal"}, &out, &errBuf, r.factory()); rc != 0 {
+		t.Fatalf("rc=%d stderr=%s", rc, errBuf.String())
+	}
+	if r.manifest != (umbra.WindowsManifest{Family: "fedora", Theme: umbra.ThemeLux, Terminal: false}) || r.tuiArgv != nil {
+		t.Fatalf("manifest = %+v, TUI argv = %v", r.manifest, r.tuiArgv)
+	}
+	script := "set -e; f=$(mktemp); curl -fsSL '" + installURL + "' -o $f; " +
+		"UMBRA_REPO='me/fork' UMBRA_RELEASE_URL='file:///mnt/c/dist' UMBRA_VERSION='v2.1.0' bash $f setup --theme 'lux'"
+	if len(r.calls) != 1 || !slices.Equal(r.calls[0].args, wsl.HandoffArgs("FedoraLinux-42", script)) {
+		t.Fatalf("wsl.exe calls = %+v\nwant script %s", r.calls, script)
+	}
+	noDoubleQuote(t, r.calls)
+
+	// A TTY with --distro is unattended too; the defaults: theme umbra, the terminal on.
+	r = stubWindows(t, true, 0, 0, nil, "v2.1.0")
+	r.eng.report = umbra.WindowsReport{Distro: "Ubuntu-24.04"}
+	if rc := run([]string{"setup", "--distro", "ubuntu"}, &out, &errBuf, r.factory()); rc != 0 || r.tuiArgv != nil ||
+		r.manifest != (umbra.WindowsManifest{Family: "ubuntu", Theme: umbra.ThemeUmbra, Terminal: true}) ||
+		!strings.HasSuffix(r.calls[0].args[len(r.calls[0].args)-1], " bash $f setup --theme 'umbra'") {
+		t.Fatalf("rc=%d manifest=%+v calls=%v", rc, r.manifest, r.calls)
+	}
+
+	// --resume without --distro uses the saved answers (an empty Family).
+	r = stubWindows(t, false, 0, 0, nil, "v2.1.0")
+	r.eng.report = umbra.WindowsReport{Distro: "Ubuntu-24.04"}
+	if rc := run([]string{"setup", "--resume"}, &out, &errBuf, r.factory()); rc != 0 || !r.setupRan || r.manifest.Family != "" {
+		t.Fatalf("rc=%d ran=%v manifest=%+v", rc, r.setupRan, r.manifest)
+	}
+
+	// No terminal, no --distro, nothing to resume: a usage error.
+	r = stubWindows(t, false, 0, 0, nil, "v2.1.0")
+	errBuf.Reset()
+	if rc := run([]string{"setup"}, &out, &errBuf, r.factory()); rc != 2 || r.setupRan ||
+		!strings.Contains(errBuf.String(), "umbra setup: --distro is required without a terminal") {
+		t.Fatalf("rc=%d stderr=%s", rc, errBuf.String())
+	}
+
+	// A quote in a value put in single quotes is refused before any wsl.exe call.
+	for _, bad := range []map[string]string{{"UMBRA_REPO": "me/it's"}, {"UMBRA_RELEASE_URL": `file:///"x"`}} {
+		r = stubWindows(t, false, 0, 0, bad, "v2.1.0")
+		r.eng.report = umbra.WindowsReport{Distro: "Ubuntu-24.04"}
+		errBuf.Reset()
+		if rc := run([]string{"setup", "--distro", "ubuntu"}, &out, &errBuf, r.factory()); rc != 2 || len(r.calls) != 0 || r.setupRan {
+			t.Fatalf("%v: rc=%d calls=%v stderr=%s", bad, rc, r.calls, errBuf.String())
+		}
+	}
+
+	// --distro is only ubuntu, fedora or arch.
+	r = stubWindows(t, false, 0, 0, nil, "v2.1.0")
+	if rc := run([]string{"setup", "--distro", "debian"}, &out, &errBuf, r.factory()); rc != 2 || r.setupRan {
+		t.Fatalf("rc=%d", rc)
+	}
+}
+
+func writeManifest(t *testing.T) (string, string) {
+	t.Helper()
+	body := `{"version":2,"profile":"minimal","user":{"name":"robert"},"shell":{"name":"bash"}}`
+	p := filepath.Join(t.TempDir(), "manifest.json")
+	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p, body
+}
+
+func TestManifestCopiedBeforeHandoff(t *testing.T) {
+	path, body := writeManifest(t)
+	r := stubWindows(t, false, 0, 0, nil, "v2.1.0")
+	r.eng.report = umbra.WindowsReport{Distro: "Ubuntu-24.04"}
+	var out, errBuf bytes.Buffer
+	if rc := run([]string{"setup", "--distro", "ubuntu", "--manifest", path}, &out, &errBuf, r.factory()); rc != 0 {
+		t.Fatalf("rc=%d stderr=%s", rc, errBuf.String())
+	}
+	if len(r.calls) != 2 {
+		t.Fatalf("wsl.exe calls = %+v", r.calls)
+	}
+	if !slices.Equal(r.calls[0].args, wsl.HandoffArgs("Ubuntu-24.04", "cat > /root/umbra-manifest.json")) || r.calls[0].stdin != body {
+		t.Fatalf("the copy = %+v", r.calls[0])
+	}
+	script := "set -e; f=$(mktemp); curl -fsSL '" + installURL + "' -o $f; UMBRA_VERSION='v2.1.0' bash $f setup --theme 'umbra' --manifest /root/umbra-manifest.json"
+	if !slices.Equal(r.calls[1].args, wsl.HandoffArgs("Ubuntu-24.04", script)) {
+		t.Fatalf("the handoff = %+v", r.calls[1])
+	}
+	noDoubleQuote(t, r.calls)
+
+	// A manifest that does not load is a usage error, before any wsl.exe call.
+	r = stubWindows(t, false, 0, 0, nil, "v2.1.0")
+	if rc := run([]string{"setup", "--distro", "ubuntu", "--manifest", filepath.Join(t.TempDir(), "none.json")}, &out, &errBuf, r.factory()); rc != 2 || len(r.calls) != 0 || r.setupRan {
+		t.Fatalf("rc=%d calls=%v", rc, r.calls)
+	}
+}
+
+func TestPasswordOnlyOnStdin(t *testing.T) {
+	path, body := writeManifest(t)
+	r := stubWindows(t, false, 0, 0, nil, "v2.1.0")
+	r.eng.report = umbra.WindowsReport{Distro: "Ubuntu-24.04"}
+	withStdin(t, "pw-SECRET\r\n")
+	var out, errBuf bytes.Buffer
+	if rc := run([]string{"setup", "--distro", "ubuntu", "--manifest", path, "--password-stdin"}, &out, &errBuf, r.factory()); rc != 0 {
+		t.Fatalf("rc=%d stderr=%s", rc, errBuf.String())
+	}
+	if len(r.calls) != 2 || r.calls[0].stdin != body || r.calls[1].stdin != "pw-SECRET\n" {
+		t.Fatalf("wsl.exe calls = %+v", r.calls)
+	}
+	if !strings.HasSuffix(r.calls[1].args[len(r.calls[1].args)-1], " --manifest /root/umbra-manifest.json --password-stdin") {
+		t.Fatalf("the handoff = %v", r.calls[1].args)
+	}
+	for _, c := range r.calls {
+		if strings.Contains(strings.Join(c.args, " "), "pw-SECRET") {
+			t.Fatalf("the password reached an argument: %v", c.args)
+		}
+	}
+	if strings.Contains(out.String()+errBuf.String(), "pw-SECRET") || strings.Contains(r.calls[0].stdin, "pw-SECRET") {
+		t.Fatal("the password reached the output or the manifest copy")
+	}
+
+	// --password-stdin wants --manifest, and an empty line is refused; neither runs wsl.exe.
+	for _, tc := range []struct {
+		args  []string
+		stdin string
+	}{
+		{[]string{"setup", "--distro", "ubuntu", "--password-stdin"}, "pw-SECRET\n"},
+		{[]string{"setup", "--distro", "ubuntu", "--manifest", path, "--password-stdin"}, "\n"},
+	} {
+		r = stubWindows(t, false, 0, 0, nil, "v2.1.0")
+		withStdin(t, tc.stdin)
+		errBuf.Reset()
+		if rc := run(tc.args, &out, &errBuf, r.factory()); rc != 2 || len(r.calls) != 0 || r.setupRan || strings.Contains(errBuf.String(), "pw-SECRET") {
+			t.Fatalf("%v: rc=%d calls=%v stderr=%s", tc.args, rc, r.calls, errBuf.String())
+		}
+	}
+}
+
+func TestDevBuildOmitsVersion(t *testing.T) {
+	for _, v := range []string{"dev", "2.0.0-dev"} {
+		r := stubWindows(t, false, 0, 0, nil, v)
+		r.eng.report = umbra.WindowsReport{Distro: "Ubuntu-24.04"}
+		var out, errBuf bytes.Buffer
+		if rc := run([]string{"setup", "--distro", "ubuntu"}, &out, &errBuf, r.factory()); rc != 0 {
+			t.Fatalf("%s: rc=%d stderr=%s", v, rc, errBuf.String())
+		}
+		script := "set -e; f=$(mktemp); curl -fsSL '" + installURL + "' -o $f; bash $f setup --theme 'umbra'"
+		if len(r.calls) != 1 || !slices.Equal(r.calls[0].args, wsl.HandoffArgs("Ubuntu-24.04", script)) {
+			t.Fatalf("%s: wsl.exe calls = %+v", v, r.calls)
+		}
+	}
+}
+
+func TestLinuxExitCodePropagates(t *testing.T) {
+	r := stubWindows(t, false, 0, 3, nil, "v2.1.0")
+	r.eng.report = umbra.WindowsReport{Distro: "Ubuntu-24.04"}
+	var out, errBuf bytes.Buffer
+	if rc := run([]string{"setup", "--distro", "ubuntu"}, &out, &errBuf, r.factory()); rc != 3 {
+		t.Fatalf("rc=%d, want the distro's 3", rc)
+	}
+
+	// --json: one object with the Windows report and the distro's exit code.
+	r = stubWindows(t, false, 0, 3, nil, "v2.1.0")
+	r.eng.report = umbra.WindowsReport{Distro: "Ubuntu-24.04", Font: "JetBrainsMono Nerd Font"}
+	out.Reset()
+	if rc := run([]string{"setup", "--distro", "ubuntu", "--json"}, &out, &errBuf, r.factory()); rc != 3 {
+		t.Fatalf("--json rc=%d", rc)
+	}
+	var got struct {
+		Windows   umbra.WindowsReport `json:"windows"`
+		LinuxExit *int                `json:"linux_exit"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &got); err != nil || got.LinuxExit == nil || *got.LinuxExit != 3 ||
+		got.Windows.Distro != "Ubuntu-24.04" || got.Windows.Font != "JetBrainsMono Nerd Font" {
+		t.Fatalf("stdout=%s err=%v", out.String(), err)
+	}
+}
+
+// Off Windows, the Windows flags are refused.
+func TestWindowsFlagsRefusedOffWindows(t *testing.T) {
+	for _, flagArgs := range [][]string{{"--distro", "ubuntu"}, {"--no-terminal"}} {
+		var out, errBuf bytes.Buffer
+		if rc := run(append([]string{"setup"}, flagArgs...), &out, &errBuf, setupFactory(&fakeRunner{})); rc != 2 ||
+			!strings.Contains(errBuf.String(), "only for Windows") {
+			t.Fatalf("%v: rc=%d stderr=%s", flagArgs, rc, errBuf.String())
+		}
+	}
+}
+
+// --json is for scripts: it never opens the TUI, even with a terminal, so it needs --distro
+// or a pending resume.
+func TestJSONNeverOpensTUI(t *testing.T) {
+	r := stubWindows(t, true, 0, 0, nil, "v2.1.0")
+	r.eng.report = umbra.WindowsReport{Distro: "Ubuntu-24.04"}
+	var out, errBuf bytes.Buffer
+	if rc := run([]string{"setup", "--json", "--distro", "ubuntu"}, &out, &errBuf, r.factory()); rc != 0 {
+		t.Fatalf("rc=%d stderr=%s", rc, errBuf.String())
+	}
+	if r.tuiArgv != nil || !r.setupRan {
+		t.Fatalf("TUI argv = %v, WindowsSetup ran = %v", r.tuiArgv, r.setupRan)
+	}
+	dec := json.NewDecoder(bytes.NewReader(out.Bytes()))
+	var obj map[string]json.RawMessage
+	if err := dec.Decode(&obj); err != nil || obj["windows"] == nil || string(obj["linux_exit"]) != "0" || dec.More() {
+		t.Fatalf("stdout is not one object: %q (%v)", out.String(), err)
+	}
+
+	// With a terminal, --json and --resume continue unattended with the saved answers.
+	r = stubWindows(t, true, 0, 0, nil, "v2.1.0")
+	r.eng.report = umbra.WindowsReport{Distro: "Ubuntu-24.04"}
+	if rc := run([]string{"setup", "--json", "--resume"}, &out, &errBuf, r.factory()); rc != 0 || r.tuiArgv != nil || !r.setupRan || r.manifest.Family != "" {
+		t.Fatalf("rc=%d TUI argv=%v ran=%v manifest=%+v", rc, r.tuiArgv, r.setupRan, r.manifest)
+	}
+
+	// With a terminal, --json without --distro or a resume is a usage error.
+	r = stubWindows(t, true, 0, 0, nil, "v2.1.0")
+	errBuf.Reset()
+	if rc := run([]string{"setup", "--json"}, &out, &errBuf, r.factory()); rc != 2 || r.tuiArgv != nil || r.setupRan ||
+		!strings.Contains(errBuf.String(), "umbra setup: --json needs --distro") {
+		t.Fatalf("rc=%d TUI argv=%v stderr=%s", rc, r.tuiArgv, errBuf.String())
+	}
+}
+
+// The RunOnce console closes when umbra.exe exits: --pause-on-exit (hidden) waits for Enter
+// after a non-zero exit, so the failure stays on screen (final-review I6).
+func TestPauseOnExit(t *testing.T) {
+	r := stubWindows(t, false, 0, 3, nil, "v2.1.0")
+	r.eng.report = umbra.WindowsReport{Distro: "Ubuntu-24.04"}
+	in := strings.NewReader("\n")
+	old := stdin
+	stdin = in
+	t.Cleanup(func() { stdin = old })
+	var out, errBuf bytes.Buffer
+	if rc := run([]string{"setup", "--distro", "ubuntu", "--pause-on-exit"}, &out, &errBuf, r.factory()); rc != 3 {
+		t.Fatalf("rc=%d", rc)
+	}
+	if !strings.Contains(errBuf.String(), "Press Enter to close this window.") || in.Len() != 0 {
+		t.Fatalf("no pause: stderr=%q unread=%d", errBuf.String(), in.Len())
+	}
+
+	// A zero exit (done, or a restart pending) closes at once.
+	for _, rep := range []umbra.WindowsReport{{Distro: "Ubuntu-24.04"}, {RestartNeeded: true}} {
+		r = stubWindows(t, false, 0, 0, nil, "v2.1.0")
+		r.eng.report = rep
+		in = strings.NewReader("\n")
+		stdin = in
+		errBuf.Reset()
+		if rc := run([]string{"setup", "--distro", "ubuntu", "--pause-on-exit"}, &out, &errBuf, r.factory()); rc != 0 ||
+			strings.Contains(errBuf.String(), "Press Enter") || in.Len() != 1 {
+			t.Fatalf("%+v: rc=%d stderr=%q", rep, rc, errBuf.String())
+		}
+	}
+
+	// Without the flag, no pause.
+	r = stubWindows(t, false, 0, 3, nil, "v2.1.0")
+	r.eng.report = umbra.WindowsReport{Distro: "Ubuntu-24.04"}
+	errBuf.Reset()
+	if rc := run([]string{"setup", "--distro", "ubuntu"}, &out, &errBuf, r.factory()); rc != 3 || strings.Contains(errBuf.String(), "Press Enter") {
+		t.Fatalf("rc=%d stderr=%q", rc, errBuf.String())
+	}
+
+	// Hidden from -h; refused off Windows.
+	var help bytes.Buffer
+	run([]string{"setup", "-h"}, io.Discard, &help, r.factory())
+	if strings.Contains(help.String(), "pause") || !strings.Contains(help.String(), "-no-terminal") {
+		t.Fatalf("setup -h:\n%s", help.String())
+	}
+	isWindows = func() bool { return false }
+	errBuf.Reset()
+	if rc := run([]string{"setup", "--pause-on-exit"}, &out, &errBuf, r.factory()); rc != 2 || !strings.Contains(errBuf.String(), "only for Windows") {
+		t.Fatalf("off Windows: rc=%d stderr=%s", rc, errBuf.String())
+	}
+}
+
+// The unattended path prints why the font fell back (final-review I4).
+func TestUnattendedPrintsFontReason(t *testing.T) {
+	r := stubWindows(t, false, 0, 0, nil, "v2.1.0")
+	r.eng.report = umbra.WindowsReport{Distro: "Ubuntu-24.04", Font: "Cascadia Mono", FontReason: "the font is not pinned yet"}
+	var out, errBuf bytes.Buffer
+	if rc := run([]string{"setup", "--distro", "ubuntu"}, &out, &errBuf, r.factory()); rc != 0 {
+		t.Fatalf("rc=%d stderr=%s", rc, errBuf.String())
+	}
+	if !strings.Contains(out.String(), "Terminal font: Cascadia Mono (the font is not pinned yet)") {
+		t.Fatalf("stdout=%s", out.String())
+	}
+}
+
+func writeManifestBody(t *testing.T, body string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "manifest.json")
+	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// The --manifest path is saved (absolute) for the restart: the unattended run passes it to
+// WindowsSetup and the TUI gets it (final-review I5).
+func TestManifestPathIsSaved(t *testing.T) {
+	path, _ := writeManifest(t)
+	dir, name := filepath.Split(path)
+	t.Chdir(dir)
+	r := stubWindows(t, false, 0, 0, nil, "v2.1.0")
+	r.eng.report = umbra.WindowsReport{Distro: "Ubuntu-24.04"}
+	var out, errBuf bytes.Buffer
+	if rc := run([]string{"setup", "--distro", "ubuntu", "--manifest", name}, &out, &errBuf, r.factory()); rc != 0 {
+		t.Fatalf("rc=%d stderr=%s", rc, errBuf.String())
+	}
+	if r.manifest.ManifestPath != path {
+		t.Fatalf("ManifestPath = %q, want %q", r.manifest.ManifestPath, path)
+	}
+
+	r = stubWindows(t, true, 0, 0, nil, "v2.1.0")
+	r.eng.state = umbra.WindowsState{Distro: "Ubuntu-24.04", Ready: true}
+	if rc := run([]string{"setup", "--manifest", name}, &out, &errBuf, r.factory()); rc != 0 ||
+		!slices.Equal(r.tuiArgv, []string{"umbra-tui", "setup", "--windows-manifest", path}) {
+		t.Fatalf("rc=%d TUI argv = %v", rc, r.tuiArgv)
+	}
+}
+
+// After the restart, RunOnce runs `setup --resume` with no --manifest: the saved one is copied
+// and passed on, so the Linux setup asks nothing again (final-review I5).
+func TestResumeUsesSavedManifest(t *testing.T) {
+	path, body := writeManifest(t) // user robert, not created: no password needed
+	r := stubWindows(t, true, 0, 0, nil, "v2.1.0")
+	r.eng.state = umbra.WindowsState{Distro: "Ubuntu-24.04", Ready: true, Theme: umbra.ThemeVoid, ManifestPath: path}
+	var out, errBuf bytes.Buffer
+	if rc := run([]string{"setup", "--resume", "--pause-on-exit"}, &out, &errBuf, r.factory()); rc != 0 {
+		t.Fatalf("rc=%d stderr=%s", rc, errBuf.String())
+	}
+	if len(r.calls) != 2 || r.calls[0].stdin != body ||
+		!strings.HasSuffix(r.calls[1].args[len(r.calls[1].args)-1], " --manifest /root/umbra-manifest.json") {
+		t.Fatalf("wsl.exe calls = %+v", r.calls)
+	}
+
+	// Unattended (--json), the same.
+	r = stubWindows(t, false, 0, 0, nil, "v2.1.0")
+	r.eng.state = umbra.WindowsState{Resuming: true, ManifestPath: path}
+	r.eng.report = umbra.WindowsReport{Distro: "Ubuntu-24.04"}
+	if rc := run([]string{"setup", "--resume", "--json"}, &out, &errBuf, r.factory()); rc != 0 || len(r.calls) != 2 || r.calls[0].stdin != body {
+		t.Fatalf("rc=%d calls=%+v", rc, r.calls)
+	}
+
+	// The saved file is gone: the handoff goes on without it, and says so.
+	r = stubWindows(t, true, 0, 0, nil, "v2.1.0")
+	r.eng.state = umbra.WindowsState{Distro: "Ubuntu-24.04", Ready: true, ManifestPath: filepath.Join(t.TempDir(), "gone.json")}
+	errBuf.Reset()
+	if rc := run([]string{"setup", "--resume"}, &out, &errBuf, r.factory()); rc != 0 || len(r.calls) != 1 ||
+		!strings.Contains(errBuf.String(), "gone.json") {
+		t.Fatalf("rc=%d calls=%+v stderr=%s", rc, r.calls, errBuf.String())
+	}
+
+	// Not a resume: a saved path from an earlier run is not used.
+	r = stubWindows(t, true, 0, 0, nil, "v2.1.0")
+	r.eng.state = umbra.WindowsState{Distro: "Ubuntu-24.04", Ready: true, ManifestPath: path}
+	if rc := run([]string{"setup"}, &out, &errBuf, r.factory()); rc != 0 || len(r.calls) != 1 {
+		t.Fatalf("rc=%d calls=%+v", rc, r.calls)
+	}
+}
+
+// The password does not survive the restart: for a manifest that creates its user, umbra.exe
+// asks for it on the console (no echo) and hands it over on stdin only (final-review I5).
+func TestResumeAsksPasswordForNewUser(t *testing.T) {
+	body := `{"version":2,"profile":"minimal","user":{"name":"robert","create":true},"shell":{"name":"bash"}}`
+	path := writeManifestBody(t, body)
+	oldAsk := askPassword
+	t.Cleanup(func() { askPassword = oldAsk })
+	var prompt string
+	askPassword = func(p string) (string, error) { prompt = p; return "pw-SECRET", nil }
+
+	r := stubWindows(t, true, 0, 0, nil, "v2.1.0")
+	r.eng.state = umbra.WindowsState{Distro: "Ubuntu-24.04", Ready: true, ManifestPath: path}
+	var out, errBuf bytes.Buffer
+	if rc := run([]string{"setup", "--resume"}, &out, &errBuf, r.factory()); rc != 0 {
+		t.Fatalf("rc=%d stderr=%s", rc, errBuf.String())
+	}
+	if !strings.Contains(prompt, "robert") || len(r.calls) != 2 || r.calls[1].stdin != "pw-SECRET\n" ||
+		!strings.HasSuffix(r.calls[1].args[len(r.calls[1].args)-1], " --manifest /root/umbra-manifest.json --password-stdin") {
+		t.Fatalf("prompt=%q calls=%+v", prompt, r.calls)
+	}
+	for _, c := range r.calls {
+		if strings.Contains(strings.Join(c.args, " ")+c.stdin, "pw-SECRET") && c.stdin != "pw-SECRET\n" {
+			t.Fatalf("the password leaked: %+v", c)
+		}
+	}
+	if strings.Contains(out.String()+errBuf.String(), "pw-SECRET") {
+		t.Fatal("the password reached the output")
+	}
+
+	// An empty answer stops before the handoff.
+	askPassword = func(string) (string, error) { return "", nil }
+	r = stubWindows(t, true, 0, 0, nil, "v2.1.0")
+	r.eng.state = umbra.WindowsState{Distro: "Ubuntu-24.04", Ready: true, ManifestPath: path}
+	if rc := run([]string{"setup", "--resume"}, &out, &errBuf, r.factory()); rc != 2 || len(r.calls) != 0 {
+		t.Fatalf("empty password: rc=%d calls=%+v", rc, r.calls)
+	}
+
+	// No console to ask on (--json): it says the password is needed and how to give it.
+	askPassword = func(string) (string, error) { t.Fatal("asked without a console"); return "", nil }
+	r = stubWindows(t, false, 0, 0, nil, "v2.1.0")
+	r.eng.state = umbra.WindowsState{Resuming: true, ManifestPath: path}
+	r.eng.report = umbra.WindowsReport{Distro: "Ubuntu-24.04"}
+	errBuf.Reset()
+	if rc := run([]string{"setup", "--resume", "--json"}, &out, &errBuf, r.factory()); rc != 0 ||
+		!strings.Contains(errBuf.String(), "--password-stdin") || strings.HasSuffix(r.calls[1].args[len(r.calls[1].args)-1], "--password-stdin") {
+		t.Fatalf("rc=%d stderr=%s calls=%+v", rc, errBuf.String(), r.calls)
+	}
+
+	// --password-stdin with the saved manifest needs no --manifest on a resume.
+	r = stubWindows(t, false, 0, 0, nil, "v2.1.0")
+	r.eng.state = umbra.WindowsState{Resuming: true, ManifestPath: path}
+	r.eng.report = umbra.WindowsReport{Distro: "Ubuntu-24.04"}
+	withStdin(t, "pw-SECRET\n")
+	if rc := run([]string{"setup", "--resume", "--password-stdin"}, &out, &errBuf, r.factory()); rc != 0 || len(r.calls) != 2 || r.calls[1].stdin != "pw-SECRET\n" {
+		t.Fatalf("rc=%d calls=%+v", rc, r.calls)
+	}
+}

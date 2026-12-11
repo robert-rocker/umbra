@@ -1,0 +1,117 @@
+# Umbra v2 cross-OS proof matrix (ADR 0050):
+#   native:     Linux, macOS, and Windows PowerShell lifecycle (plan -> apply -> diff 0 -> re-apply 0 -> uninstall)
+#   containers: Fresh Ubuntu, Arch, and Fedora containers verifying distro detection & reconciliation
+#   privacy:    Vault leak guard, home/email scan, and pre-commit hook fixtures
+name: matrix
+
+# No daily schedule: it was removed on 2026-12-08; run it by hand
+# (Actions -> matrix -> Run workflow) or let a pull request or a v* tag start it.
+on:
+  pull_request:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: matrix-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    name: ${{ matrix.os }} · ${{ matrix.mode }} · ${{ matrix.theme }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest,  mode: personal, theme: umbra }
+          - { os: ubuntu-latest,  mode: work,     theme: lux   }
+          - { os: macos-latest,   mode: personal, theme: void  }
+          - { os: macos-latest,   mode: work,     theme: umbra }
+          - { os: windows-latest, mode: personal, theme: umbra }
+          - { os: windows-latest, mode: work,     theme: lux   }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: Full lifecycle proof (plan -> apply -> diff 0 -> re-apply 0 -> uninstall)
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin="umbra"
+          [ "${{ runner.os }}" = "Windows" ] && bin="umbra.exe"
+          go build -o "$bin" ./cmd/umbra
+          sandbox="$(mktemp -d)"
+          trap 'rm -rf "$sandbox"' EXIT
+
+          # Seed a pre-existing unmanaged file to prove backup & restore on uninstall.
+          mkdir -p "$sandbox/home/.config"
+          printf '# user original starship\n' > "$sandbox/home/.config/starship.toml"
+
+          ./"$bin" plan --mode "${{ matrix.mode }}" --theme "${{ matrix.theme }}" --home-dir "$sandbox/home" --state-dir "$sandbox/state" --json >/dev/null
+          ./"$bin" apply --mode "${{ matrix.mode }}" --theme "${{ matrix.theme }}" --skip-packages --skip-tools --home-dir "$sandbox/home" --state-dir "$sandbox/state" | tee "$sandbox/apply1.log"
+          grep -q "backed_up=1" "$sandbox/apply1.log"
+
+          ./"$bin" diff --theme "${{ matrix.theme }}" --skip-tools --home-dir "$sandbox/home" --state-dir "$sandbox/state" | grep -q "Pending changes: 0 /"
+          ./"$bin" apply --theme "${{ matrix.theme }}" --skip-packages --skip-tools --home-dir "$sandbox/home" --state-dir "$sandbox/state" | grep -q "configs_changed=0"
+
+          ./"$bin" uninstall --home-dir "$sandbox/home" --state-dir "$sandbox/state" | grep -q "restored=1"
+          [ ! -e "$sandbox/state/state.json" ]
+          [ ! -e "$sandbox/state/mode" ]
+          grep -q "# user original starship" "$sandbox/home/.config/starship.toml"
+
+  containers:
+    name: container · ${{ matrix.distro }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { distro: ubuntu, image: "ubuntu:26.04",     want_pm: "apt"    }
+          - { distro: arch,   image: "archlinux:latest", want_pm: "pacman" }
+          - { distro: fedora, image: "fedora:latest",    want_pm: "dnf"    }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: Build static Linux binary and verify inside ${{ matrix.image }}
+        run: |
+          set -euo pipefail
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o umbra-linux ./cmd/umbra
+          docker run --rm -v "$PWD/umbra-linux:/usr/local/bin/umbra:ro" "${{ matrix.image }}" sh -eu -c '
+            umbra plan --mode work --theme void --json > /tmp/plan.json
+            grep -q "\"distro\": \"${1}\"" /tmp/plan.json
+            grep -q "\"package_manager\": \"${2}\"" /tmp/plan.json
+            umbra apply --mode work --theme void --skip-packages --skip-tools --home-dir /tmp/h --state-dir /tmp/s
+            umbra diff --theme void --skip-tools --home-dir /tmp/h --state-dir /tmp/s | grep -q "Pending changes: 0 /"
+            umbra apply --theme void --skip-packages --skip-tools --home-dir /tmp/h --state-dir /tmp/s | grep -q "configs_changed=0"
+            umbra uninstall --home-dir /tmp/h --state-dir /tmp/s
+            [ ! -e /tmp/s/state.json ]
+          ' _ "${{ matrix.distro }}" "${{ matrix.want_pm }}"
+
+  privacy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: sudo apt-get update && sudo apt-get install -y ripgrep shellcheck
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - run: scripts/test-privacy.sh
+      - run: scripts/test-hook.sh
+
+  gate:
+    if: always()
+    needs: [native, containers, privacy]
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: $RESULTS"
+          case " $RESULTS " in *" failure "* | *" cancelled "*) exit 1 ;; esac

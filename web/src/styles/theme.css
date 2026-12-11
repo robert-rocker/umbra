@@ -1,0 +1,195 @@
+/* Umbra site theme. Colors come only from tokens.css (generated from brand/tokens/umbra.json);
+   translucent shades are color-mix() of a token, never a literal. dark = umbra, light = lux. */
+
+:root {
+  /* Space: a 4px base. */
+  --u-space-1: 0.25rem;
+  --u-space-2: 0.5rem;
+  --u-space-3: 0.75rem;
+  --u-space-4: 1rem;
+  --u-space-5: 1.5rem;
+  --u-space-6: 2rem;
+  --u-space-7: 3rem;
+  --u-space-8: 4.5rem;
+  --u-space-9: 7rem;
+
+  /* Shape: sharp by design. Corners are square or cut, never round. */
+  --u-radius: 0;
+  --u-radius-input: 2px;
+  --u-cut: 12px;
+  --u-chamfer: polygon(0 0, calc(100% - var(--u-cut)) 0, 100% var(--u-cut), 100% 100%, var(--u-cut) 100%, 0 calc(100% - var(--u-cut)));
+
+  /* Light: one per view. Only the accent glows. */
+  --u-glow: 0 0 28px color-mix(in srgb, var(--u-accent) 45%, transparent);
+  --u-glow-soft: 0 0 64px color-mix(in srgb, var(--u-accent) 22%, transparent);
+  --u-hairline: 1px solid var(--u-border);
+
+  /* Texture: scanlines, a faint grid, grain. Each is one background layer. */
+  --u-scanlines: repeating-linear-gradient(to bottom, color-mix(in srgb, var(--u-fg) 5%, transparent) 0 1px, transparent 1px 4px);
+  --u-grid: linear-gradient(color-mix(in srgb, var(--u-border) 55%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--u-border) 55%, transparent) 1px, transparent 1px);
+  --u-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 .5 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+
+  /* Motion: transform and opacity only. */
+  --u-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --u-fast: 150ms;
+  --u-base: 320ms;
+  --u-slow: 900ms;
+}
+
+/* Starlight's variables, mapped to the roles. */
+:root,
+:root[data-theme='dark'],
+::backdrop {
+  --sl-color-white: var(--u-fg);
+  --sl-color-gray-1: var(--u-fg);
+  --sl-color-gray-2: var(--u-fg);
+  --sl-color-gray-3: var(--u-fg-muted);
+  --sl-color-gray-4: var(--u-fg-muted);
+  --sl-color-gray-5: var(--u-border);
+  --sl-color-gray-6: var(--u-surface);
+  --sl-color-black: var(--u-bg);
+  --sl-color-accent-low: var(--u-border);
+  --sl-color-accent: var(--u-accent);
+  --sl-color-accent-high: var(--u-fg);
+  --sl-color-text-accent: var(--u-accent);
+  --sl-color-text-invert: var(--u-bg-deep);
+  --sl-color-bg-nav: var(--u-bg-deep);
+  --sl-color-bg-sidebar: var(--u-bg-deep);
+  --sl-color-bg-inline-code: var(--u-surface);
+  --sl-color-bg-accent: var(--u-accent);
+  --sl-color-hairline: var(--u-border);
+  --sl-color-hairline-light: var(--u-border);
+  --sl-color-hairline-shade: var(--u-border);
+  --sl-color-backdrop-overlay: color-mix(in srgb, var(--u-bg-deep) 80%, transparent);
+  --sl-color-green: var(--u-ok);
+  --sl-color-green-high: var(--u-ok);
+  --sl-color-green-low: var(--u-surface);
+  --sl-color-orange: var(--u-warn);
+  --sl-color-orange-high: var(--u-warn);
+  --sl-color-orange-low: var(--u-surface);
+  --sl-color-red: var(--u-error);
+  --sl-color-red-high: var(--u-error);
+  --sl-color-red-low: var(--u-surface);
+  --sl-color-blue: var(--u-link);
+  --sl-color-blue-high: var(--u-link);
+  --sl-color-blue-low: var(--u-surface);
+  --sl-color-purple: var(--u-accent);
+  --sl-color-purple-high: var(--u-accent);
+  --sl-color-purple-low: var(--u-surface);
+  --sl-font: var(--u-font-body);
+  --sl-font-mono: var(--u-font-mono);
+  --sl-shadow-sm: none;
+  --sl-shadow-md: none;
+  --sl-shadow-lg: var(--u-glow-soft);
+}
+:root[data-theme='light'],
+[data-theme='light'] ::backdrop {
+  --sl-color-white: var(--u-fg);
+  --sl-color-gray-1: var(--u-fg);
+  --sl-color-gray-2: var(--u-fg);
+  --sl-color-gray-3: var(--u-fg-muted);
+  --sl-color-gray-4: var(--u-fg-muted);
+  --sl-color-gray-5: var(--u-border);
+  --sl-color-gray-6: var(--u-surface);
+  --sl-color-gray-7: var(--u-surface);
+  --sl-color-black: var(--u-bg);
+  --sl-color-accent-low: var(--u-surface);
+  --sl-color-accent: var(--u-accent);
+  --sl-color-accent-high: var(--u-accent);
+  --sl-color-text-accent: var(--u-accent);
+  --sl-color-text-invert: var(--u-bg);
+  --sl-color-bg-nav: var(--u-bg);
+  --sl-color-bg-sidebar: var(--u-bg);
+  --sl-color-bg-inline-code: var(--u-surface);
+}
+
+html {
+  background: var(--u-bg);
+}
+body {
+  background: var(--u-bg);
+  color: var(--u-fg);
+}
+::selection {
+  background: var(--u-selection);
+  color: var(--u-fg);
+}
+
+h1,
+h2,
+h3,
+h4,
+.site-title {
+  font-family: var(--u-font-display);
+  letter-spacing: 0.01em;
+}
+.sl-markdown-content h2:not(.not-content *) {
+  margin-top: var(--u-space-7);
+  padding-bottom: var(--u-space-2);
+  border-bottom: var(--u-hairline);
+}
+.sl-markdown-content a {
+  text-underline-offset: 0.2em;
+}
+.sl-markdown-content table {
+  font-size: var(--sl-text-sm);
+}
+.sl-markdown-content :not(pre) > code {
+  border: var(--u-hairline);
+  border-radius: var(--u-radius-input);
+}
+.sl-markdown-content blockquote {
+  border-inline-start: 2px solid var(--u-accent);
+  color: var(--u-fg);
+}
+.expressive-code .frame {
+  border-radius: var(--u-radius);
+}
+
+/* Focus is always visible, and it is the accent. */
+:focus-visible {
+  outline: 2px solid var(--u-accent);
+  outline-offset: 2px;
+}
+
+/* Header: a hairline, not a shadow. */
+header.header {
+  border-bottom: var(--u-hairline);
+}
+.site-title {
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+}
+
+/* Sidebar: the current page is a cut plate with the accent on its edge. */
+nav.sidebar a[aria-current='page'],
+nav.sidebar a[aria-current='page']:hover,
+nav.sidebar a[aria-current='page']:focus {
+  background: var(--u-surface);
+  color: var(--u-fg);
+  box-shadow: inset 2px 0 0 var(--u-accent);
+  border-radius: var(--u-radius);
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* The landing page's hero carries the page's h1: the title panel splash pages add is removed. */
+body:has(.hero.eclipse) .content-panel:first-of-type {
+  display: none;
+}
+body:has(.hero.eclipse) .content-panel {
+  border-top: 0;
+  padding-top: 0;
+}

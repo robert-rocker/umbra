@@ -1,0 +1,297 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "umbra/plugin/manifest.v1.json",
+  "title": "umbra plugin manifest, contract 1 (plugin.toml, read as TOML)",
+  "type": "object",
+  "required": [
+    "contract",
+    "name",
+    "version",
+    "summary",
+    "modes",
+    "commands"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "const": 1
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{1,30}$",
+      "description": "Commands live under `umbra <name>`; the executable is `umbra-<name>`."
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$"
+    },
+    "summary": {
+      "$ref": "#/$defs/text"
+    },
+    "first_party": {
+      "type": "boolean",
+      "default": false,
+      "description": "Only honored for plugins compiled into umbra; ignored in a third-party manifest."
+    },
+    "modes": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "personal",
+          "work"
+        ]
+      },
+      "minItems": 1,
+      "uniqueItems": true,
+      "description": "Work mode still runs only first-party plugins (ADR 0007)."
+    },
+    "timeout_s": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 600,
+      "default": 30
+    },
+    "commands": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/command"
+      }
+    },
+    "capabilities": {
+      "$ref": "#/$defs/capabilities"
+    },
+    "services": {
+      "type": "array",
+      "description": "Long-running services the plugin ships (MCP servers). Outside the contract: listed by doctor, started by the agent (S2).",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "kind"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "mcp"
+            ]
+          },
+          "command": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "text": {
+      "description": "Text shown to the user: in English and Spanish (ADR 0033).",
+      "type": "object",
+      "required": [
+        "en",
+        "es"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "en": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "es": {
+          "type": "string",
+          "maxLength": 60
+        }
+      }
+    },
+    "command": {
+      "description": "A registry entry (ADR 0031) relative to the plugin: path \"route\" becomes `umbra ai route`.",
+      "type": "object",
+      "required": [
+        "path",
+        "summary"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*( [a-z][a-z0-9-]*)*$"
+        },
+        "aliases": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "summary": {
+          "$ref": "#/$defs/text"
+        },
+        "flags": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "long"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "long": {
+                "type": "string",
+                "pattern": "^--[a-z][a-z0-9-]*$"
+              },
+              "short": {
+                "type": "string",
+                "pattern": "^-[a-zA-Z]$"
+              },
+              "value": {
+                "type": "string"
+              },
+              "repeatable": {
+                "type": "boolean"
+              },
+              "summary": {
+                "$ref": "#/$defs/text"
+              }
+            }
+          }
+        },
+        "args": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "required": {
+                "type": "boolean"
+              },
+              "rest": {
+                "type": "boolean"
+              },
+              "choices": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "modes": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "personal",
+              "work"
+            ]
+          }
+        }
+      }
+    },
+    "globs": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "capabilities": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "vault_read": {
+          "$ref": "#/$defs/globs",
+          "description": "Vault-relative path globs."
+        },
+        "vault_write": {
+          "$ref": "#/$defs/globs",
+          "description": "Vault-relative path globs; the vault write rules (ADR 0035) still apply."
+        },
+        "config": {
+          "type": "boolean",
+          "description": "Files under ~/.config/umbra/<name>/ (one directory per plugin)."
+        },
+        "data": {
+          "type": "boolean",
+          "description": "~/.local/share/umbra/plugins/<name>/"
+        },
+        "fs_write": {
+          "$ref": "#/$defs/globs",
+          "description": "Paths outside the vault, ~ allowed. Every file written is recorded in the install manifest (S1)."
+        },
+        "fs_write_arg": {
+          "type": "array",
+          "description": "Writes under a path the user passed as an argument (e.g. `umbra ai init REPO`). Each entry names the argument and the globs allowed below it.",
+          "items": {
+            "type": "object",
+            "required": [
+              "arg",
+              "globs"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "arg": {
+                "type": "string"
+              },
+              "globs": {
+                "$ref": "#/$defs/globs"
+              }
+            }
+          }
+        },
+        "proc_spawn": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._-]+$"
+          },
+          "uniqueItems": true,
+          "description": "Command names on PATH. No terminal: output is captured."
+        },
+        "exec_after": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._-]+$"
+          },
+          "uniqueItems": true,
+          "description": "Commands the core may exec after the plugin returns (e.g. launch an agent). The plugin itself never gets the terminal."
+        },
+        "net": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9.-]+(:[0-9]+)?$"
+          },
+          "uniqueItems": true,
+          "description": "host[:port]"
+        },
+        "env": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]*\\*?$"
+          },
+          "uniqueItems": true,
+          "description": "Variable names; a trailing * matches a prefix."
+        },
+        "notify": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

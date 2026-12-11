@@ -1,0 +1,116 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      '@github/copilot':
+        specifier: 1.0.123
+        version: 1.0.123
+
+packages:
+
+  '@github/copilot-darwin-arm64@1.0.123':
+    resolution: {integrity: sha512-a02WPjeSSRTM9bKiMTSRv4072B0dJJAOqIrPkhqpqhsQl+feLo1fArX80npQY3sY+4PLdZmVLMPeplDiUf1ThA==}
+    cpu: [arm64]
+    os: [darwin]
+    hasBin: true
+
+  '@github/copilot-darwin-x64@1.0.123':
+    resolution: {integrity: sha512-A/Nv3AdG4oltH/Xob1+W01JcPJpw9pwJTeeblEfPujd2mv1K10KPo2tqbxbWH40arslmMVzAT8U3eA37n28jIQ==}
+    cpu: [x64]
+    os: [darwin]
+    hasBin: true
+
+  '@github/copilot-linux-arm64@1.0.123':
+    resolution: {integrity: sha512-dC4m3Hc6w119dwbw48IJNrcetS0XArFmC3PtemqrEoJHTRzie9lw5NJKksFqTGI+ihXQomM/e6ANjcUrDP4lSQ==}
+    cpu: [arm64]
+    os: [linux]
+    libc: [glibc]
+    hasBin: true
+
+  '@github/copilot-linux-x64@1.0.123':
+    resolution: {integrity: sha512-kbSksDyFLEId44E/rfwhpTQpzLyDmEKlUxf4l04UO0sd1f3WJs+GKqaJzmylG55WBNLQ4o6HS2YAgAVFzU4Ghw==}
+    cpu: [x64]
+    os: [linux]
+    libc: [glibc]
+    hasBin: true
+
+  '@github/copilot-linuxmusl-arm64@1.0.123':
+    resolution: {integrity: sha512-UCSAQ9tDI0NH6wZP5+eDjwXzqbAGj/rmjcjnuvYJ3Nu5dS1fdcyFjJHjSSt44dKQ1GPApqza5vQo+wahPzBbCg==}
+    cpu: [arm64]
+    os: [linux]
+    libc: [musl]
+    hasBin: true
+
+  '@github/copilot-linuxmusl-x64@1.0.123':
+    resolution: {integrity: sha512-sa4x8B0knr924aXr1thQNqdOSf06d6ZOjfCAL6WU2MIRqcnlPGwINz6rgd0pEI78E0iC+Jrog2I5dNiu3FcuGA==}
+    cpu: [x64]
+    os: [linux]
+    libc: [musl]
+    hasBin: true
+
+  '@github/copilot-win32-arm64@1.0.123':
+    resolution: {integrity: sha512-hba4P34dWAW48XjXg92gVjiNHWIzPDqqxtELhPcW92q1Rx6ImgUYlO6x2sePP87Lj2SxiA8MdJNoTwoPG3/uZw==}
+    cpu: [arm64]
+    os: [win32]
+    hasBin: true
+
+  '@github/copilot-win32-x64@1.0.123':
+    resolution: {integrity: sha512-8Mm3yjUnvTlUTo7HL7QliOmYGaNzopk40a3vxm0jSq4/RhvoV3Lr9U/LjOquxhbwb12gd2CHYAX+qTQiDU10Yw==}
+    cpu: [x64]
+    os: [win32]
+    hasBin: true
+
+  '@github/copilot@1.0.123':
+    resolution: {integrity: sha512-9CvPHp2eApKCocaqnVU3bBg/s2wv6jswJyz0bEjsCxvS2RsP5ZNU+3q2AOmr4+2l3dRF3ckwINqy3s9f+NQ98A==}
+    hasBin: true
+
+  detect-libc@2.1.2:
+    resolution: {integrity: sha512-Btj2BOOO83o3WyH59e8MgXsxEQVcarkUOpEYrubB0urwnN10yQ364rsiByU11nZlqWYZm05i/of7io4mzihBtQ==}
+    engines: {node: '>=8'}
+
+snapshots:
+
+  '@github/copilot-darwin-arm64@1.0.123':
+    optional: true
+
+  '@github/copilot-darwin-x64@1.0.123':
+    optional: true
+
+  '@github/copilot-linux-arm64@1.0.123':
+    optional: true
+
+  '@github/copilot-linux-x64@1.0.123':
+    optional: true
+
+  '@github/copilot-linuxmusl-arm64@1.0.123':
+    optional: true
+
+  '@github/copilot-linuxmusl-x64@1.0.123':
+    optional: true
+
+  '@github/copilot-win32-arm64@1.0.123':
+    optional: true
+
+  '@github/copilot-win32-x64@1.0.123':
+    optional: true
+
+  '@github/copilot@1.0.123':
+    dependencies:
+      detect-libc: 2.1.2
+    optionalDependencies:
+      '@github/copilot-darwin-arm64': 1.0.123
+      '@github/copilot-darwin-x64': 1.0.123
+      '@github/copilot-linux-arm64': 1.0.123
+      '@github/copilot-linux-x64': 1.0.123
+      '@github/copilot-linuxmusl-arm64': 1.0.123
+      '@github/copilot-linuxmusl-x64': 1.0.123
+      '@github/copilot-win32-arm64': 1.0.123
+      '@github/copilot-win32-x64': 1.0.123
+
+  detect-libc@2.1.2: {}

@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "theme": "umbra",
+  "profile": "minimal",
+  "tools": {},
+  "user": {"name": "umbra", "create": true},
+  "shell": {"name": "fish"},
+  "ai": {"tools": [], "md_sources": []},
+  "agents": {"orchestrator": false}
+}

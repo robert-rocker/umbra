@@ -1,0 +1,14 @@
+/vault/
+.env
+.env.*
+*.pem
+*.key
+*.sync-conflict-*
+.um.*
+.DS_Store
+*.log
+runs/
+test-runs/
+/build/
+__pycache__/
+*.pyc

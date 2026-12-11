@@ -1,0 +1,86 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      # One repo since M2 (ADR 0045): no submodules and no SUBMODULES_TOKEN.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - run: sudo apt-get update && sudo apt-get install -y zsh ripgrep gawk shellcheck
+      # uv for ai/'s workspace stage (ADR 0052), pinned by version; pipx ships with the runner image.
+      - run: pipx install uv==0.11.32
+      # The root's stages plus each project's own scripts/verify.sh (projects.tsv, and ai/).
+      - run: scripts/verify.sh
+      # verify.sh prints one line per stage; when the Go stage fails, show the tests' own output.
+      - if: failure()
+        name: Go test output (core, tui)
+        run: |
+          (go test -count=1 ./... 2>&1 | grep -v '^ok ' | tail -n 80) || true
+          (cd tui && go test -count=1 ./... 2>&1 | grep -v '^ok ' | tail -n 80) || true
+
+  # Cross-OS verification of the zero-dependency Go core and boundary tests (ADR 0050).
+  core:
+    name: core · ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - if: runner.os != 'Windows'
+        run: go test -race -count=1 ./...
+      - if: runner.os == 'Windows'
+        run: go test -count=1 ./...
+      - name: Vet, test, and build localized /tui module
+        shell: bash
+        run: |
+          cd tui
+          go vet ./...
+          go test -count=1 ./...
+          tbin="umbra-tui"
+          [ "${{ runner.os }}" = "Windows" ] && tbin="umbra-tui.exe"
+          go build -o "$tbin" ./cmd/umbra-tui
+          ./"$tbin" --version
+      - name: Build and smoke-test umbra CLI
+        shell: bash
+        run: |
+          bin="umbra"
+          [ "${{ runner.os }}" = "Windows" ] && bin="umbra.exe"
+          go build -o "$bin" ./cmd/umbra
+          ./"$bin" version --json
+          ./"$bin" plan --mode personal --json >/dev/null
+          ./"$bin" plan --mode work --theme lux --json >/dev/null
+          ./"$bin" doctor --mode work --json || true
+          ./"$bin" theme verify
+          # End-to-end config lifecycle proof on every OS: apply -> diff (0) -> re-apply (0) -> uninstall.
+          sandbox="$(mktemp -d)"
+          trap 'rm -rf "$sandbox"' EXIT
+          dirs=(--home-dir "$sandbox/home" --state-dir "$sandbox/state")
+          ./"$bin" apply --mode work --theme lux --skip-packages --skip-tools "${dirs[@]}" --json >/dev/null
+          # One Mode per environment (ADR 0055): later commands use the recorded Mode.
+          ./"$bin" diff --theme lux --skip-tools "${dirs[@]}" | grep -q "Pending changes: 0 /"
+          ./"$bin" apply --theme lux --skip-packages --skip-tools "${dirs[@]}" | grep -q "configs_changed=0"
+          if ./"$bin" apply --mode personal --skip-packages --skip-tools "${dirs[@]}" 2>/dev/null; then echo "apply in another Mode was not refused"; exit 1; fi
+          # A Mode change shows the change and applies nothing without confirmation.
+          if printf 'n\n' | ./"$bin" mode set personal --skip-packages --skip-tools "${dirs[@]}"; then echo "mode set applied without confirmation"; exit 1; fi
+          ./"$bin" mode "${dirs[@]}" | grep -qx work
+          ./"$bin" mode set personal --yes --skip-packages --skip-tools "${dirs[@]}" >/dev/null
+          ./"$bin" mode "${dirs[@]}" | grep -qx personal
+          ./"$bin" uninstall "${dirs[@]}" --json >/dev/null
+          [ ! -e "$sandbox/state/state.json" ]
+          [ ! -e "$sandbox/state/mode" ]
