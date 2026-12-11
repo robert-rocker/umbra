@@ -24,6 +24,17 @@ func TestProgramOptionsAddTheTerminalInput(t *testing.T) {
 	}
 }
 
+// tempRoot is t.TempDir() in the form engineOptions resolves paths to: on Windows runners the
+// temp dir is an 8.3 short path (RUNNER~1) that resolves to the long one.
+func tempRoot(t *testing.T) string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
 func writeExe(t *testing.T, path string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -35,7 +46,7 @@ func writeExe(t *testing.T, path string) {
 }
 
 func TestEngineOptionsUseTheUmbraNextToTheTUIAndItsAIDir(t *testing.T) {
-	root := t.TempDir()
+	root := tempRoot(t)
 	tui := filepath.Join(root, "build", umbraName("umbra-tui"))
 	self := filepath.Join(root, "build", umbraName("umbra"))
 	writeExe(t, tui)
@@ -60,7 +71,7 @@ func TestEngineOptionsUseTheUmbraNextToTheTUIAndItsAIDir(t *testing.T) {
 }
 
 func TestEngineOptionsFallBackToTheUmbraOnPATH(t *testing.T) {
-	root := t.TempDir()
+	root := tempRoot(t)
 	tui := filepath.Join(root, "tui", umbraName("umbra-tui"))
 	onPath := filepath.Join(root, "bin", umbraName("umbra"))
 	writeExe(t, tui)
@@ -81,7 +92,7 @@ func TestEngineOptionsFallBackToTheUmbraOnPATH(t *testing.T) {
 }
 
 func TestEngineOptionsWithoutAnUmbraSayWhatIsMissing(t *testing.T) {
-	root := t.TempDir()
+	root := tempRoot(t)
 	tui := filepath.Join(root, umbraName("umbra-tui"))
 	writeExe(t, tui)
 	_, err := engineOptions(runtime.Options{}, func() (string, error) { return tui, nil },
