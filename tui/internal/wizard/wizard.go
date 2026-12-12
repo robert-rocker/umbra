@@ -15,6 +15,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/robert-rocker/umbra/pkg/umbra"
 	"github.com/robert-rocker/umbra/tui/internal/i18n"
 	"github.com/robert-rocker/umbra/tui/internal/palette"
@@ -173,6 +174,9 @@ type Model struct {
 	skipTools    bool
 	err          error
 	aborted      bool
+	detected     bool
+	frame        int
+	animating    bool
 	width        int
 	height       int
 }
@@ -249,6 +253,17 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
+		if !m.animating && !motionDisabled() {
+			m.animating = true
+			return m, animTick()
+		}
+		return m, nil
+
+	case tickMsg:
+		m.frame++
+		if m.animating || m.screen == ScreenRunning {
+			return m, animTick()
+		}
 		return m, nil
 
 	case detectedMsg:
@@ -296,6 +311,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) onDetected(msg detectedMsg) Model {
+	m.detected = true
 	if msg.err != nil {
 		m.err = msg.err
 		return m
@@ -464,6 +480,10 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, tea.Quit
 	}
+	if key == "t" && !m.typing() {
+		m.themeIdx = (m.themeIdx + 1) % len(themeOptions)
+		return m, nil
+	}
 
 	switch m.screen {
 	case ScreenWSL:
@@ -560,10 +580,27 @@ func (m Model) View() tea.View {
 		m.viewReport(&body, st)
 	}
 
+	if m.width >= 60 && m.height >= 16 {
+		if m.eng != nil && !m.detected {
+			v := tea.NewView(m.renderSplash(st))
+			v.AltScreen = true
+			v.BackgroundColor = lipgloss.Color(st.Bg)
+			v.ForegroundColor = lipgloss.Color(st.Fg)
+			return v
+		}
+		v := tea.NewView(m.renderFullWindow(st, body.String()))
+		v.AltScreen = true
+		v.BackgroundColor = lipgloss.Color(st.Bg)
+		v.ForegroundColor = lipgloss.Color(st.Fg)
+		return v
+	}
+
 	b.WriteString(st.Card.Render(body.String()) + "\n")
 
 	v := tea.NewView(b.String())
 	v.AltScreen = true
+	v.BackgroundColor = lipgloss.Color(st.Bg)
+	v.ForegroundColor = lipgloss.Color(st.Fg)
 	return v
 }
 

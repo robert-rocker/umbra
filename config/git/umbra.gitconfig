@@ -1,0 +1,36 @@
+# Purpose: Umbra Git diff/pager configuration using delta with Umbra palette colors.
+# Included from ~/.gitconfig via [include] path = ... (written idempotently by bootstrap.ps1).
+# How to remove: Remove the [include] block referencing umbra.gitconfig from ~/.gitconfig
+#                and delete this file.
+
+[core]
+	pager = delta
+
+[interactive]
+	diffFilter = delta --color-only
+
+[delta]
+	navigate = true
+	dark = true
+	line-numbers = true
+	side-by-side = false
+	syntax-theme = Umbra
+	file-style = "#2BE4FF bold"
+	file-decoration-style = "#241E3D ul"
+	hunk-header-style = "#8F73FF bold"
+	hunk-header-decoration-style = "#241E3D box"
+	line-numbers-left-style = "#8A84A8"
+	line-numbers-right-style = "#8A84A8"
+	line-numbers-minus-style = "#FF5C7A"
+	line-numbers-plus-style = "#3DF5A0"
+	line-numbers-zero-style = "#6B6390"
+	minus-style = "syntax #331625"
+	minus-emph-style = "syntax #5C223B"
+	plus-style = "syntax #102E26"
+	plus-emph-style = "syntax #1C5242"
+
+[merge]
+	conflictStyle = zdiff3
+
+[diff]
+	colorMoved = default

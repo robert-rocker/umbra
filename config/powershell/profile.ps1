@@ -1,14 +1,25 @@
-# Umbra PowerShell 7 profile block (ADR 0050: native Windows PowerShell)
-# Inserted inside marked `# >>> umbra >>>` / `# <<< umbra <<<` guards in $PROFILE.
+# Purpose: Umbra PowerShell 7 profile entrypoint (preserved for Go config/embed.go, ADR 0050).
+# Delegates to Microsoft.PowerShell_profile.ps1 when present beside this file; otherwise
+# falls back to cached init files or lightweight tool checks if deployed standalone.
+# How to remove: Remove the `# >>> umbra >>>` block from $PROFILE or run `umbra uninstall`.
 
-if (Get-Command mise -ErrorAction SilentlyContinue) {
-    (& mise activate pwsh) | Out-String | Invoke-Expression
+if ($PSVersionTable.PSVersion.Major -lt 7) {
+    return
 }
 
+$__umbraLoader = Join-Path $PSScriptRoot 'Microsoft.PowerShell_profile.ps1'
+if ($PSScriptRoot -and (Test-Path -LiteralPath $__umbraLoader)) {
+    . $__umbraLoader
+    Remove-Variable -Name __umbraLoader -ErrorAction SilentlyContinue
+    return
+}
+Remove-Variable -Name __umbraLoader -ErrorAction SilentlyContinue
+
+# Fallback when embedded into $PROFILE via marked block without conf.d/ alongside.
+$env:POWERSHELL_TELEMETRY_OPTOUT = '1'
 if (Get-Command starship -ErrorAction SilentlyContinue) {
-    (& starship init powershell) | Out-String | Invoke-Expression
+    (& starship init powershell --print-full-init) | Out-String | Invoke-Expression
 }
-
 if (Get-Command zoxide -ErrorAction SilentlyContinue) {
     (& zoxide init powershell) | Out-String | Invoke-Expression
 }
