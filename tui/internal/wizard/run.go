@@ -288,21 +288,23 @@ func (m Model) viewRunning(b *strings.Builder, st palette.Styles) {
 	if m.win {
 		title, width = m.tr.WinApplying, 14
 	}
-	b.WriteString(st.Title.Render(title) + "\n\n")
+	b.WriteString(st.Title.Render(title) + "\n")
+	b.WriteString(m.runningProgressBar(st) + "\n\n")
 	now := time.Now()
+	spin := spinnerFrames[m.frame%len(spinnerFrames)]
 	for _, r := range m.rows {
-		style, secs := st.Muted, ""
+		style, secs, mark := st.Muted, "", "  "
 		switch r.status {
 		case "running":
-			style, secs = st.Normal, fmt.Sprintf("%.1fs", now.Sub(r.started).Seconds())
+			style, secs, mark = st.Normal, fmt.Sprintf("%.1fs", now.Sub(r.started).Seconds()), spin+" "
 		case "ok":
-			style, secs = st.OK, fmt.Sprintf("%.1fs", r.seconds)
+			style, secs, mark = st.OK, fmt.Sprintf("%.1fs", r.seconds), "✓ "
 		case "partial", "skipped":
-			style, secs = st.Warn, fmt.Sprintf("%.1fs", r.seconds)
+			style, secs, mark = st.Warn, fmt.Sprintf("%.1fs", r.seconds), "· "
 		case "failed", "fail":
-			style, secs = st.Error, fmt.Sprintf("%.1fs", r.seconds)
+			style, secs, mark = st.Error, fmt.Sprintf("%.1fs", r.seconds), "✗ "
 		}
-		b.WriteString(style.Render(fmt.Sprintf("%-*s %-8s %7s", width, r.name, r.status, secs)) + "\n")
+		b.WriteString(style.Render(fmt.Sprintf("%s%-*s %-8s %7s", mark, width, r.name, r.status, secs)) + "\n")
 	}
 	if m.loggingIn != "" {
 		b.WriteString("\n" + st.Muted.Render(fmt.Sprintf(m.tr.LoginRunning, m.loggingIn)) + "\n")

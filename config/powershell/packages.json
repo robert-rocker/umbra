@@ -1,0 +1,194 @@
+{
+  "_purpose": "Single source of truth for Umbra PowerShell 7 toolchain (winget binaries, PSGallery modules, Nerd Font, and cached init scripts). Drives bootstrap.ps1 and update.ps1.",
+  "_how_to_remove": "Uninstall unwanted entries via `winget uninstall --id <id>` or `Uninstall-PSResource <name>`, then remove the corresponding entry here and its conf.d line.",
+  "schema_version": 1,
+  "font": {
+    "name": "JetBrainsMono Nerd Font",
+    "family": "JetBrainsMono NF",
+    "source": "winget",
+    "id": "DEVCOM.JetBrainsMonoNerdFont",
+    "version_policy": "latest",
+    "reason": "Programming ligatures + Nerd Font glyphs; matches brand/tokens/umbra.json mono font."
+  },
+  "winget": [
+    {
+      "name": "git",
+      "command": "git",
+      "id": "Git.Git",
+      "version_policy": "latest",
+      "required": true,
+      "reason": "Version control"
+    },
+    {
+      "name": "starship",
+      "command": "starship",
+      "id": "Starship.Starship",
+      "version_policy": "latest",
+      "required": true,
+      "reason": "Cross-shell Rust prompt; replaces Oh My Posh + posh-git"
+    },
+    {
+      "name": "zoxide",
+      "command": "zoxide",
+      "id": "ajeetdsouza.zoxide",
+      "version_policy": "latest",
+      "required": true,
+      "reason": "Cross-shell frecency directory jumper"
+    },
+    {
+      "name": "fzf",
+      "command": "fzf",
+      "id": "junegunn.fzf",
+      "version_policy": "latest",
+      "required": true,
+      "reason": "Cross-shell fuzzy finder (Ctrl+R / Ctrl+T / Alt+C)"
+    },
+    {
+      "name": "eza",
+      "command": "eza",
+      "id": "eza-community.eza",
+      "version_policy": "latest",
+      "required": true,
+      "reason": "Modern ls with --icons and --git; replaces Terminal-Icons"
+    },
+    {
+      "name": "bat",
+      "command": "bat",
+      "id": "sharkdp.bat",
+      "version_policy": "latest",
+      "required": true,
+      "reason": "Syntax-highlighted file viewer with Umbra.tmTheme"
+    },
+    {
+      "name": "ripgrep",
+      "command": "rg",
+      "id": "BurntSushi.ripgrep.MSVC",
+      "version_policy": "latest",
+      "required": true,
+      "reason": "Fast recursive text search"
+    },
+    {
+      "name": "fd",
+      "command": "fd",
+      "id": "sharkdp.fd",
+      "version_policy": "latest",
+      "required": true,
+      "reason": "Fast file/dir finder; fzf backend for Ctrl+T and Alt+C"
+    },
+    {
+      "name": "delta",
+      "command": "delta",
+      "id": "dandavison.delta",
+      "version_policy": "latest",
+      "required": true,
+      "reason": "Syntax-highlighted Git diff pager"
+    },
+    {
+      "name": "gh",
+      "command": "gh",
+      "id": "GitHub.cli",
+      "version_policy": "latest",
+      "required": true,
+      "reason": "GitHub CLI"
+    },
+    {
+      "name": "lazygit",
+      "command": "lazygit",
+      "id": "JesseDuffield.lazygit",
+      "version_policy": "latest",
+      "required": false,
+      "reason": "Terminal UI for Git"
+    },
+    {
+      "name": "mise",
+      "command": "mise",
+      "id": "jdx.mise",
+      "version_policy": "latest",
+      "required": true,
+      "reason": "Cross-OS runtime version manager (node, pnpm, rust, uv)"
+    },
+    {
+      "name": "carapace",
+      "command": "carapace",
+      "id": "rsteube.Carapace",
+      "version_policy": "latest",
+      "required": true,
+      "reason": "Single Go binary providing completions for 500+ CLIs"
+    },
+    {
+      "name": "jq",
+      "command": "jq",
+      "id": "jqlang.jq",
+      "version_policy": "latest",
+      "required": false,
+      "reason": "JSON CLI processor"
+    },
+    {
+      "name": "tealdeer",
+      "command": "tldr",
+      "id": "dbrgn.tealdeer",
+      "version_policy": "latest",
+      "required": false,
+      "reason": "Fast offline tldr cheat sheets"
+    },
+    {
+      "name": "btop",
+      "command": "btop4win",
+      "id": "aristocratos.btop4win",
+      "version_policy": "latest",
+      "required": false,
+      "reason": "Terminal resource monitor"
+    },
+    {
+      "name": "dust",
+      "command": "dust",
+      "id": "bootandy.dust",
+      "version_policy": "latest",
+      "required": false,
+      "reason": "Visual disk usage analyzer"
+    }
+  ],
+  "psgallery": [
+    {
+      "name": "CompletionPredictor",
+      "version_policy": "latest",
+      "reason": "PSReadLine plugin predictor for HistoryAndPlugin ListView"
+    },
+    {
+      "name": "PSFzf",
+      "version_policy": "latest",
+      "reason": "PSReadLine fzf integration (lazy-loaded on first keypress)"
+    }
+  ],
+  "caches": [
+    {
+      "name": "starship",
+      "command": "starship",
+      "version_args": ["--version"],
+      "init_args": ["init", "powershell", "--print-full-init"],
+      "file": "starship.ps1"
+    },
+    {
+      "name": "zoxide",
+      "command": "zoxide",
+      "version_args": ["--version"],
+      "init_args": ["init", "powershell"],
+      "file": "zoxide.ps1"
+    },
+    {
+      "name": "carapace",
+      "command": "carapace",
+      "version_args": ["--version"],
+      "init_args": ["_carapace", "powershell"],
+      "file": "carapace.ps1"
+    },
+    {
+      "name": "mise",
+      "command": "mise",
+      "version_args": ["--version"],
+      "init_args": ["activate", "pwsh"],
+      "file": "mise.ps1",
+      "timeout_sec": 10
+    }
+  ]
+}

@@ -12,3 +12,5 @@ test-runs/
 /build/
 __pycache__/
 *.pyc
+config/powershell/cache/
+config/powershell/profile.local.ps1
