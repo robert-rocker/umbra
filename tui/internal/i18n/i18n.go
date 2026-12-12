@@ -106,10 +106,11 @@ type Strings struct {
 	WSLDesc         string
 	HelpWSL         string
 	DistroTitle     string
-	DistroUbuntu    string
-	DistroFedora    string
-	DistroArch      string
-	DistroInstalled string
+	DistroUbuntu     string
+	DistroFedora     string
+	DistroArch       string
+	DistroPowerShell string
+	DistroInstalled  string
 	HelpDistro      string
 	TerminalTitle   string
 	TerminalLabel   string
@@ -208,11 +209,12 @@ func For(lang Lang) Strings {
 			WSLTitle:        "Activar WSL",
 			WSLDesc:         "WSL está desactivado. Activarlo pide permisos de administrador (un aviso de Windows) y reiniciar Windows; Umbra continúa cuando vuelvas a iniciar sesión.",
 			HelpWSL:         "Enter activa WSL · q salir",
-			DistroTitle:     "Elige la distro Linux para WSL",
-			DistroUbuntu:    "Ubuntu LTS: la más común",
-			DistroFedora:    "Fedora: reciente y cercana a upstream",
-			DistroArch:      "Arch: rolling, mínima",
-			DistroInstalled: "instalada: se usa",
+			DistroTitle:      "Elige tu entorno (WSL o PowerShell 7)",
+			DistroUbuntu:     "Ubuntu LTS: la más común",
+			DistroFedora:     "Fedora: reciente y cercana a upstream",
+			DistroArch:       "Arch: rolling, mínima",
+			DistroPowerShell: "PowerShell 7: Windows nativo, <200 ms",
+			DistroInstalled:  "instalada: se usa",
 			HelpDistro:      "←/→ mover · Enter continuar · Esc atrás · q salir",
 			TerminalTitle:   "Configurar Windows Terminal",
 			TerminalLabel:   "fuente y perfil",
@@ -308,11 +310,12 @@ func For(lang Lang) Strings {
 		WSLTitle:        "Enable WSL",
 		WSLDesc:         "WSL is off. Enabling it asks for administrator rights (a Windows prompt) and a restart of Windows; Umbra continues after you log in.",
 		HelpWSL:         "Enter enable WSL · q quit",
-		DistroTitle:     "Choose the Linux distro for WSL",
-		DistroUbuntu:    "Ubuntu LTS: the most common",
-		DistroFedora:    "Fedora: recent and upstream",
-		DistroArch:      "Arch: rolling, minimal",
-		DistroInstalled: "installed: use it",
+		DistroTitle:      "Choose your target (WSL Linux or PowerShell 7)",
+		DistroUbuntu:     "Ubuntu LTS: the most common",
+		DistroFedora:     "Fedora: recent and upstream",
+		DistroArch:       "Arch: rolling, minimal",
+		DistroPowerShell: "PowerShell 7: native Windows, <200 ms",
+		DistroInstalled:  "installed: use it",
 		HelpDistro:      "←/→ move · Enter continue · Esc back · q quit",
 		TerminalTitle:   "Set up Windows Terminal",
 		TerminalLabel:   "font and profile",

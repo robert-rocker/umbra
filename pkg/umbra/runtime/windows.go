@@ -32,7 +32,7 @@ var (
 	errWSLStillOff = errors.New(`WSL is still off after the restart: run "wsl --install --no-distribution" in an administrator PowerShell, then "umbra setup --resume"`)
 )
 
-// windowsFamilies are the distro families on offer, in the order the screens show them.
+// windowsFamilies are the Windows targets on offer, in the order the screens show them.
 var windowsFamilies = []struct {
 	family wsl.Family
 	label  string
@@ -40,6 +40,7 @@ var windowsFamilies = []struct {
 	{"ubuntu", "Ubuntu LTS"},
 	{"fedora", "Fedora"},
 	{"arch", "Arch Linux"},
+	{"powershell", "PowerShell 7"},
 }
 
 // windowsSaved is <state dir>/windows-setup.json: the answers, the phases done, the distro and
@@ -205,12 +206,16 @@ func (e *engine) WindowsSetup(m umbra.WindowsManifest, emit umbra.EventHandler) 
 		return umbra.WindowsReport{}, err
 	}
 	if !validFamily(m.Family) {
-		return umbra.WindowsReport{}, fmt.Errorf("invalid distro %q: must be ubuntu, fedora or arch", m.Family)
+		return umbra.WindowsReport{}, fmt.Errorf("invalid distro %q: must be ubuntu, fedora, arch or powershell", m.Family)
 	}
 	run := &windowsRun{emit: emit}
 	c := wsl.Client{R: e.runner}
 	save := func() error {
 		return saveWindowsSaved(path, windowsSaved{Manifest: m, Phases: run.rep.Phases, PendingRestart: run.rep.RestartNeeded, Distro: run.rep.Distro})
+	}
+
+	if m.Family == "powershell" {
+		return e.windowsPowerShellSetup(ctx, m, run, save)
 	}
 
 	if resume {
@@ -298,6 +303,79 @@ func (e *engine) WindowsSetup(m umbra.WindowsManifest, emit umbra.EventHandler) 
 		return e.windowsTerminal(ctx, m, &run.rep)
 	})
 	return run.rep, save()
+}
+
+// windowsPowerShellSetup runs Umbra's native Windows PowerShell 7 stack (no WSL required):
+// skips wsl_enable, runs config/powershell/bootstrap.ps1 when present (or deploys embedded config
+// via Apply), and writes the Windows Terminal font + Umbra PowerShell 7 fragment.
+func (e *engine) windowsPowerShellSetup(ctx context.Context, m umbra.WindowsManifest, run *windowsRun, save func() error) (umbra.WindowsReport, error) {
+	run.phase(phaseWSLEnable, "checking target", func() (string, string) {
+		return "skipped", "native PowerShell 7 selected (no WSL required)"
+	})
+	var fatal error
+	run.phase(phaseDistroInstall, "configuring Umbra PowerShell 7 stack", func() (string, string) {
+		run.rep.Distro = "powershell"
+		if script := e.findPowerShellBootstrap(); script != "" && e.runner.LookPath("pwsh") {
+			out, err := e.runner.Run(ctx, "pwsh", "-NoProfile", "-File", script)
+			if err != nil {
+				msg := strings.TrimSpace(out)
+				if msg == "" {
+					msg = err.Error()
+				}
+				fatal = fmt.Errorf("PowerShell bootstrap failed: %s", msg)
+				return "fail", fatal.Error()
+			}
+			return "ok", "PowerShell 7 stack bootstrapped via " + script
+		}
+		res, err := e.Apply(umbra.Selection{Mode: umbra.ModePersonal, Theme: m.Theme}, umbra.ApplyOptions{}, nil)
+		if err != nil {
+			fatal = fmt.Errorf("PowerShell config apply failed: %w", err)
+			return "fail", fatal.Error()
+		}
+		return "ok", fmt.Sprintf("PowerShell config applied (%d changed, %d unchanged)", res.ConfigsChanged, res.ConfigsUnchanged)
+	})
+	if fatal != nil {
+		run.rep.Distro = ""
+		_ = save()
+		return run.rep, fatal
+	}
+	run.phase(phaseTerminal, "installing the terminal font and profile", func() (string, string) {
+		if !m.Terminal {
+			return "skipped", "not chosen"
+		}
+		return e.windowsTerminal(ctx, m, &run.rep)
+	})
+	return run.rep, save()
+}
+
+// findPowerShellBootstrap locates config/powershell/bootstrap.ps1 from SourceDir, SelfPath
+// ancestors, or the current working directory.
+func (e *engine) findPowerShellBootstrap() string {
+	var roots []string
+	if e.opts.SourceDir != "" {
+		roots = append(roots, e.opts.SourceDir)
+	}
+	if e.opts.SelfPath != "" {
+		d := filepath.Dir(e.opts.SelfPath)
+		for range 5 {
+			roots = append(roots, d)
+			next := filepath.Dir(d)
+			if next == d {
+				break
+			}
+			d = next
+		}
+	}
+	if wd, err := os.Getwd(); err == nil {
+		roots = append(roots, wd)
+	}
+	for _, r := range roots {
+		p := filepath.Join(r, "config", "powershell", "bootstrap.ps1")
+		if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
+			return p
+		}
+	}
+	return ""
 }
 
 // windowsTerminal installs the font and writes the fragment for rep.Distro.

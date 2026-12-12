@@ -179,7 +179,7 @@ func TestWindowsSetupFreshMachine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !st.Resuming || st.WSLEnabled || st.Theme != umbra.ThemeVoid || st.Ready || len(st.Distros) != 3 {
+	if !st.Resuming || st.WSLEnabled || st.Theme != umbra.ThemeVoid || st.Ready || len(st.Distros) != 4 {
 		t.Fatalf("state = %+v", st)
 	}
 	for _, d := range st.Distros {
@@ -293,13 +293,14 @@ func TestWindowsSetupUsesExistingDistro(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !st.WSLEnabled || st.Resuming || len(st.Distros) != 3 {
+	if !st.WSLEnabled || st.Resuming || len(st.Distros) != 4 {
 		t.Fatalf("state = %+v", st)
 	}
 	want := []umbra.DistroOption{
 		{Family: "ubuntu", Online: "Ubuntu", Existing: true, Label: "Ubuntu LTS"}, // plain Ubuntu, from wsl --install
 		{Family: "fedora", Online: "FedoraLinux-42", Label: "Fedora"},
 		{Family: "arch", Online: "archlinux", Label: "Arch Linux"},
+		{Family: "powershell", Label: "PowerShell 7"},
 	}
 	for i := range want {
 		if st.Distros[i] != want[i] {
@@ -509,5 +510,30 @@ func TestManifestPathSurvivesRestart(t *testing.T) {
 	}
 	if st, _ = f.eng.WindowsState(); st.ManifestPath != "" {
 		t.Fatalf("a new run kept the old path: %+v", st)
+	}
+}
+
+func TestWindowsSetupPowerShell(t *testing.T) {
+	r := &winRunner{wslOn: false}
+	f := newWinEngine(t, r, "")
+	rep, err := f.eng.WindowsSetup(umbra.WindowsManifest{Family: "powershell", Theme: umbra.ThemeUmbra, Terminal: true}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.RestartNeeded || rep.Distro != "powershell" {
+		t.Fatalf("rep = %+v", rep)
+	}
+	if p := phase(rep, "wsl_enable"); p.Status != "skipped" {
+		t.Fatalf("wsl_enable = %+v, want skipped", p)
+	}
+	if p := phase(rep, "distro_install"); p.Status != "ok" {
+		t.Fatalf("distro_install = %+v, want ok", p)
+	}
+	if r.count("wsl.exe") != 0 {
+		t.Fatalf("wsl.exe must not be called for powershell target: %v", r.calls)
+	}
+	st, err := f.eng.WindowsState()
+	if err != nil || !st.Ready || st.Distro != "powershell" {
+		t.Fatalf("state = %+v err=%v", st, err)
 	}
 }

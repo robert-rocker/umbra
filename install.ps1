@@ -2,7 +2,7 @@
 # ASCII only, with no BOM: `irm | iex` runs it as one string, where a BOM makes line 1 code.
 # Never modifies ExecutionPolicy. Downloads the verified static `umbra.exe` and `umbra-tui.exe`
 # (UMBRA_NO_TUI=1 skips the TUI) and forwards arguments; with none it runs `umbra setup`, the
-# Windows to WSL flow (design section 7, flow C): WSL, a distro, Windows Terminal, then the Linux setup.
+# Windows to PowerShell 7 / WSL flow: PowerShell 7, or WSL + distro + Windows Terminal + Linux setup.
 $ErrorActionPreference = "Stop"
 
 $Version = if ($env:UMBRA_VERSION) { $env:UMBRA_VERSION } else { "latest" }
@@ -23,11 +23,18 @@ $Archive = "umbra_windows_${Arch}.zip"
 $WantTui = $env:UMBRA_NO_TUI -ne "1"
 $TuiArchive = "umbra-tui_windows_${Arch}.zip"
 $BaseUrl = if ($env:UMBRA_RELEASE_URL) {
-    $env:UMBRA_RELEASE_URL
+    $env:UMBRA_RELEASE_URL.TrimEnd('/', '\')
 } elseif ($Version -eq "latest") {
     "https://github.com/$Repo/releases/latest/download"
 } else {
     "https://github.com/$Repo/releases/download/$Version"
+}
+
+$LocalBase = $null
+if ($BaseUrl -match '^file:///(.+)$') {
+    $LocalBase = [System.Uri]::UnescapeDataString($Matches[1]) -replace '/', '\'
+} elseif (Test-Path -LiteralPath $BaseUrl -PathType Container) {
+    $LocalBase = $BaseUrl
 }
 
 $Tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("umbra-install-" + [System.Guid]::NewGuid().ToString("N"))
@@ -35,13 +42,35 @@ New-Item -ItemType Directory -Path $Tmp -Force | Out-Null
 
 try {
     $ChecksumsPath = Join-Path $Tmp "checksums.txt"
-    Invoke-WebRequest -UseBasicParsing -Uri "$BaseUrl/checksums.txt" -OutFile $ChecksumsPath
+    if ($LocalBase) {
+        Copy-Item -LiteralPath (Join-Path $LocalBase "checksums.txt") -Destination $ChecksumsPath -Force
+    } else {
+        try {
+            Invoke-WebRequest -UseBasicParsing -Uri "$BaseUrl/checksums.txt" -OutFile $ChecksumsPath
+        } catch {
+            if (-not $env:UMBRA_RELEASE_URL -and $Version -eq "latest") {
+                # GitHub /releases/latest 404s when only pre-releases exist; fall back to newest release tag.
+                $Headers = @{ "User-Agent" = "umbra-installer"; "Accept" = "application/vnd.github+json" }
+                $Releases = Invoke-RestMethod -UseBasicParsing -Headers $Headers -Uri "https://api.github.com/repos/$Repo/releases?per_page=1"
+                $Tag = if ($Releases -is [array] -and $Releases.Count -gt 0) { $Releases[0].tag_name } elseif ($Releases.tag_name) { $Releases.tag_name } else { $null }
+                if (-not $Tag) { throw }
+                $BaseUrl = "https://github.com/$Repo/releases/download/$Tag"
+                Invoke-WebRequest -UseBasicParsing -Uri "$BaseUrl/checksums.txt" -OutFile $ChecksumsPath
+            } else {
+                throw
+            }
+        }
+    }
 
     $Archives = @($Archive)
     if ($WantTui) { $Archives += $TuiArchive }
     foreach ($Name in $Archives) {
         $ArchivePath = Join-Path $Tmp $Name
-        Invoke-WebRequest -UseBasicParsing -Uri "$BaseUrl/$Name" -OutFile $ArchivePath
+        if ($LocalBase) {
+            Copy-Item -LiteralPath (Join-Path $LocalBase $Name) -Destination $ArchivePath -Force
+        } else {
+            Invoke-WebRequest -UseBasicParsing -Uri "$BaseUrl/$Name" -OutFile $ArchivePath
+        }
 
         $Expected = $null
         foreach ($line in Get-Content $ChecksumsPath) {
