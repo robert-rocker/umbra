@@ -20,13 +20,13 @@ The one-liners install the latest release of this repository: the `umbra` binary
 curl -fsSL https://raw.githubusercontent.com/robert-rocker/umbra-bootstrapper/main/install.sh | bash
 ```
 
-Windows (PowerShell 5.1 or PowerShell 7, no admin required, never changes ExecutionPolicy):
+Windows (PowerShell 5.1 or PowerShell 7, no admin required, never changes ExecutionPolicy, zero unsigned `.exe` binaries — works with Windows 11 Smart App Control enabled):
 
 ```powershell
-irm https://raw.githubusercontent.com/robert-rocker/umbra-bootstrapper/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/robert-rocker/umbra/main/install.ps1 | iex
 ```
 
-The `umbra-bootstrapper` one-liner URLs stay stable and forward to this repository's installer.
+The `umbra-bootstrapper` one-liner URLs stay stable and forward to this repository's installer. On Windows, `install.ps1` runs purely in PowerShell using Microsoft-signed `pwsh`, `winget`, and `wsl.exe` to configure either **Umbra PowerShell 7 (native Windows)** or a **WSL2 Linux distro** (Arch, Ubuntu, or Fedora), then hands off directly to the Linux Corona TUI (`umbra` + `umbra-tui`) inside WSL.
 
 The installer downloads the latest release of this repository, checks every file against the release's `checksums.txt`, and installs:
 

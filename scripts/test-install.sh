@@ -91,11 +91,11 @@ t_override_wins() {
     [ "$(base UMBRA_RELEASE_URL=file:///x UMBRA_VERSION=v2.1.0)" = file:///x ]
 }
 
-# install.ps1 has no dry mode: its cutoff is checked statically (pwsh is not needed).
-t_ps1_cutoff_static() {
-  grep -qE "Version -match '\^v\[0-2\]\\\.'" "$ROOT/install.ps1" &&
-    grep -q 'robert-rocker/umbra-bootstrapper' "$ROOT/install.ps1" &&
-    grep -q 'robert-rocker/umbra"' "$ROOT/install.ps1"
+# install.ps1 is zero-signing: pure PowerShell + winget + WSL handoff to install.sh (no unsigned .exe).
+t_ps1_zero_signing() {
+  grep -q 'robert-rocker/umbra"' "$ROOT/install.ps1" &&
+    ! grep -q 'umbra_windows_' "$ROOT/install.ps1" &&
+    ! grep -q 'umbra-tui_windows_' "$ROOT/install.ps1"
 }
 
 # The published scripts are the tree itself; these guard them (moved from the mirror's test).
@@ -109,8 +109,9 @@ t_ps1_ascii() {
 }
 
 t_ps1_flow() {
-  grep -q 'umbra-tui_windows_' "$ROOT/install.ps1" && grep -qE '[&] .ExeDest setup' "$ROOT/install.ps1" &&
-    ! grep -qE '[&] .ExeDest plan' "$ROOT/install.ps1"
+  grep -q 'config\\powershell\\bootstrap.ps1' "$ROOT/install.ps1" &&
+    grep -q 'raw.githubusercontent.com/\$Repo/main/install.sh' "$ROOT/install.ps1" &&
+    grep -q 'setup --theme' "$ROOT/install.ps1"
 }
 
 # irm | iex runs install.ps1 in the person's session: an exit would close their window.
@@ -141,9 +142,9 @@ check "pin below v3 resolves to umbra-bootstrapper" t_pin_old_release
 check "pin v3 or higher resolves to umbra" t_pin_new_release
 check "latest resolves to umbra" t_latest
 check "UMBRA_REPO and UMBRA_RELEASE_URL win over the cutoff" t_override_wins
-check "install.ps1 carries the same cutoff" t_ps1_cutoff_static
+check "install.ps1 is zero-signing (no unsigned Windows .exe downloads)" t_ps1_zero_signing
 check "install.ps1 and e2e-wsl.ps1 are ASCII with no BOM (irm | iex runs one string)" t_ps1_ascii
-check "install.ps1 installs umbra-tui, runs setup by default and no longer plan" t_ps1_flow
+check "install.ps1 supports PowerShell 7 bootstrap and WSL handoff to install.sh" t_ps1_flow
 check "install.ps1 never exits" t_ps1_no_exit
 check "install.ps1 never changes the execution policy" t_ps1_no_policy
 check "e2e-wsl.ps1 unregisters only a distro this run installed" t_e2e_unregister
