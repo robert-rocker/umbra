@@ -5,6 +5,27 @@
 # Windows to PowerShell 7 / WSL flow: PowerShell 7, or WSL + distro + Windows Terminal + Linux setup.
 $ErrorActionPreference = "Stop"
 
+# Optional Microsoft Store path: once Umbra is published on the Microsoft Store, set UMBRA_MSSTORE_ID
+# (or fill $DefaultStoreId below) to install the Microsoft-signed MSIX via winget (passes Smart App Control).
+$DefaultStoreId = ""
+$StoreId = if ($env:UMBRA_MSSTORE_ID) { $env:UMBRA_MSSTORE_ID } else { $DefaultStoreId }
+if ($StoreId -and -not $env:UMBRA_RELEASE_URL -and -not $env:UMBRA_VERSION -and $env:UMBRA_NO_STORE -ne "1" -and (Get-Command winget -CommandType Application -ErrorAction SilentlyContinue)) {
+    & winget install --id $StoreId --exact --source msstore --accept-package-agreements --accept-source-agreements
+    if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne -1978335189) {
+        throw "umbra: winget msstore install exited with code $LASTEXITCODE"
+    }
+    $StoreExe = Get-Command umbra.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($StoreExe) {
+        if ($args.Count -eq 0) {
+            & $StoreExe.Source setup
+        } else {
+            & $StoreExe.Source @args
+        }
+        if ($LASTEXITCODE -ne 0) { throw "umbra: umbra.exe exited with code $LASTEXITCODE" }
+        return
+    }
+}
+
 $Version = if ($env:UMBRA_VERSION) { $env:UMBRA_VERSION } else { "latest" }
 # Releases come from robert-rocker/umbra. A pin below v3 comes from robert-rocker/umbra-bootstrapper.
 # UMBRA_REPO and UMBRA_RELEASE_URL always win over that cutoff.

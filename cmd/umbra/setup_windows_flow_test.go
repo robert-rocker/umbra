@@ -626,7 +626,7 @@ func TestWindowsPowerShellSkipsWSLHandoff(t *testing.T) {
 }
 
 func TestToWSLReleaseURL(t *testing.T) {
-	if got := toWSLReleaseURL(`C:\Users\Robert Rocker\AppData\Local\umbra\release`); got != "file:///mnt/c/Users/Robert%20Rocker/AppData/Local/umbra/release" {
+	if got := toWSLReleaseURL(`C:\Users\dev user\AppData\Local\umbra\release`); got != "file:///mnt/c/Users/dev%20user/AppData/Local/umbra/release" {
 		t.Fatalf("got %q", got)
 	}
 	if got := toWSLReleaseURL("https://example.com/rel"); got != "https://example.com/rel" {
