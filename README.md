@@ -80,6 +80,7 @@ Each top-level directory is listed here; `scripts/verify.sh` checks that.
 | `themes/` | generated plain theme outputs compiled by `umbra theme build`; `themes/omarchy/umbra/` is mirrored to `omarchy-umbra-theme` (public, [ADR 0019](docs/adr/0019-omarchy-theme-via-theme-install.md)) |
 | [`web/`](web/README.md) | documentation site (Astro + Starlight): landing, philosophy, docs, manifest-generated reference ([plan](docs/plans/site.md)) |
 | [`docs/`](docs/README.md) | ADRs (0002–0050), [Architecture Case Study](docs/architecture-case-study.md), testing, release records |
+| [`packaging/`](packaging/msix/README.md) | Windows Microsoft Store MSIX manifest, Eclipse Store icon assets, and `pack-msix.ps1` bundle builder |
 | `scripts/` | `verify.sh`, pre-commit hook, privacy guard, project mirrors, `release-dist.sh` (release assets) ([testing](docs/testing.md)) |
 
 The glossary is [CONTEXT.md](CONTEXT.md); the consolidation in progress is [docs/plans/consolidation.md](docs/plans/consolidation.md).

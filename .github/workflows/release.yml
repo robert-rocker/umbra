@@ -50,3 +50,34 @@ jobs:
           pre=
           case "$GITHUB_REF_NAME" in *-*) pre=--prerelease ;; esac
           gh release create "$GITHUB_REF_NAME" dist/* --title "Umbra $GITHUB_REF_NAME" --generate-notes $pre
+
+  msix:
+    needs: release
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: pack x64 and arm64 msixbundle
+        shell: pwsh
+        env:
+          MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME }}
+          MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
+          MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME }}
+        run: |
+          $idName  = if ($env:MSIX_IDENTITY_NAME) { $env:MSIX_IDENTITY_NAME } else { "robert-rocker.Umbra" }
+          $pub     = if ($env:MSIX_PUBLISHER) { $env:MSIX_PUBLISHER } else { "CN=robert-rocker" }
+          $pubDisp = if ($env:MSIX_PUBLISHER_DISPLAY_NAME) { $env:MSIX_PUBLISHER_DISPLAY_NAME } else { "robert-rocker" }
+          pwsh -NoProfile -File packaging/msix/pack-msix.ps1 `
+            -Version "$env:GITHUB_REF_NAME" `
+            -IdentityName $idName `
+            -Publisher $pub `
+            -PublisherDisplayName $pubDisp `
+            -OutDir dist-msix
+      - name: upload msixbundle to release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "$env:GITHUB_REF_NAME" dist-msix/umbra.msixbundle --clobber
