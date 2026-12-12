@@ -146,7 +146,7 @@ if (-not $CacheOnly) {
 
     foreach ($pkg in $Manifest.winget) {
         $hasId  = $installedWingetIds.Contains($pkg.id)
-        $hasCmd = [bool](Get-Command $pkg.command -ErrorAction SilentlyContinue)
+        $hasCmd = [bool](Get-Command $pkg.command -CommandType Application -ErrorAction SilentlyContinue)
         if ($hasId -or $hasCmd) {
             Add-Summary 'winget' $pkg.name 'ok' "present ($($pkg.id))"
             continue
@@ -212,7 +212,7 @@ if (-not $CacheOnly) {
     # ========================================================================
     # 2. bat Theme (Umbra.tmTheme)
     # ========================================================================
-    $batCmd = Get-Command bat -ErrorAction SilentlyContinue
+    $batCmd = Get-Command bat -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     $batThemeSrc = Join-Path $RepoRoot 'themes\bat\Umbra.tmTheme'
     if ($batCmd -and (Test-Path -LiteralPath $batThemeSrc)) {
         $batCfgDir = (& $batCmd.Source --config-dir 2>$null | Select-Object -First 1).Trim()
@@ -246,7 +246,7 @@ if (-not $CacheOnly) {
     if (-not $SkipGitConfig) {
         $gitIncludeSrc = (Join-Path $RepoRoot 'config\git\umbra.gitconfig') -replace '\\', '/'
         $gitConfigPath = Join-Path $HOME '.gitconfig'
-        if ((Get-Command git -ErrorAction SilentlyContinue) -and (Test-Path -LiteralPath $gitIncludeSrc)) {
+        if ((Get-Command git -CommandType Application -ErrorAction SilentlyContinue) -and (Test-Path -LiteralPath $gitIncludeSrc)) {
             $existingIncludes = @(& git config --global --get-all include.path 2>$null)
             if ($existingIncludes -contains $gitIncludeSrc) {
                 Add-Summary 'git' 'delta include' 'ok' $gitIncludeSrc
@@ -391,8 +391,8 @@ if (Test-Path -LiteralPath $VersionsPath) {
 $VersionsDirty = $false
 
 foreach ($c in $Manifest.caches) {
-    $cmd = Get-Command $c.command -ErrorAction SilentlyContinue
-    if (-not $cmd) {
+    $cmd = Get-Command $c.command -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $cmd -or [string]::IsNullOrWhiteSpace($cmd.Source)) {
         Add-Summary 'cache' $c.name 'skipped' "$($c.command) not found on PATH"
         continue
     }
@@ -524,7 +524,7 @@ if ($VersionsDirty -and $PSCmdlet.ShouldProcess($VersionsPath, 'Write cache .ver
 # ============================================================================
 # 7. Built-in Windows 11 sudo status check (read-only guidance)
 # ============================================================================
-$sudoCmd = Get-Command sudo -ErrorAction SilentlyContinue
+$sudoCmd = Get-Command sudo -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($sudoCmd) {
     $sudoOut = (& $sudoCmd.Source config 2>&1) -join ' '
     if ($sudoOut -match 'deshabilitado|disabled') {
