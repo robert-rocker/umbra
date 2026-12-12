@@ -612,3 +612,24 @@ func TestResumeAsksPasswordForNewUser(t *testing.T) {
 		t.Fatalf("rc=%d calls=%+v", rc, r.calls)
 	}
 }
+
+func TestWindowsPowerShellSkipsWSLHandoff(t *testing.T) {
+	r := stubWindows(t, true, 0, 0, nil, "v3.0.0")
+	r.eng.state = umbra.WindowsState{Distro: "powershell", Theme: umbra.ThemeUmbra, Ready: true}
+	var out, errBuf bytes.Buffer
+	if rc := run([]string{"setup"}, &out, &errBuf, r.factory()); rc != 0 {
+		t.Fatalf("rc=%d stderr=%s", rc, errBuf.String())
+	}
+	if len(r.calls) != 0 {
+		t.Fatalf("powershell target must not invoke wsl.exe: %+v", r.calls)
+	}
+}
+
+func TestToWSLReleaseURL(t *testing.T) {
+	if got := toWSLReleaseURL(`C:\Users\Robert Rocker\AppData\Local\umbra\release`); got != "file:///mnt/c/Users/Robert%20Rocker/AppData/Local/umbra/release" {
+		t.Fatalf("got %q", got)
+	}
+	if got := toWSLReleaseURL("https://example.com/rel"); got != "https://example.com/rel" {
+		t.Fatalf("got %q", got)
+	}
+}

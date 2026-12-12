@@ -53,7 +53,7 @@ const (
 )
 
 // windowsFamilies are the --distro values.
-var windowsFamilies = []string{"ubuntu", "fedora", "arch"}
+var windowsFamilies = []string{"ubuntu", "fedora", "arch", "powershell"}
 
 // windowsOnlySetupFlags are refused off Windows; linuxOnlySetupFlags are refused on Windows.
 var (
@@ -81,7 +81,7 @@ type windowsSetupResult struct {
 // `umbra setup` in the distro through wsl.exe, whose exit code it returns.
 func runWindowsSetup(f windowsSetupFlags, stdout, stderr io.Writer, newEng engineFactory) int {
 	if f.distro != "" && !slices.Contains(windowsFamilies, f.distro) {
-		fmt.Fprintf(stderr, "umbra setup: --distro %q: must be ubuntu, fedora or arch\n", f.distro)
+		fmt.Fprintf(stderr, "umbra setup: --distro %q: must be ubuntu, fedora, arch or powershell\n", f.distro)
 		return 2
 	}
 	assigns, err := handoffAssignments()
@@ -259,6 +259,13 @@ func runWindowsSetup(f windowsSetupFlags, stdout, stderr io.Writer, newEng engin
 		distro = rep.Distro
 	}
 
+	if distro == "powershell" {
+		if f.json {
+			writeJSONLine(stdout, windowsSetupResult{Windows: rep})
+		}
+		return 0
+	}
+
 	// A manifest that creates its user needs that user's password, which never survives a
 	// restart: ask for it on the console (no echo), else say how to give it.
 	passwordStdin := f.passwordStdin
@@ -323,6 +330,9 @@ func handoffAssignments() ([]string, error) {
 	}
 	for _, name := range []string{"UMBRA_REPO", "UMBRA_RELEASE_URL"} {
 		if v := getenv(name); v != "" {
+			if name == "UMBRA_RELEASE_URL" {
+				v = toWSLReleaseURL(v)
+			}
 			if err := add(name, v); err != nil {
 				return nil, err
 			}
@@ -356,6 +366,23 @@ func handoffScript(assigns []string, theme umbra.ThemeVariant, manifest, passwor
 		b.WriteString(" --password-stdin")
 	}
 	return b.String(), nil
+}
+
+// toWSLReleaseURL translates a Windows drive path (e.g. C:\Users\...\release) or file:///C:/...
+// URI into a WSL file:///mnt/c/... URI so curl inside WSL can verify and install a local release.
+func toWSLReleaseURL(v string) string {
+	s := strings.TrimSpace(v)
+	if strings.HasPrefix(strings.ToLower(s), "file:///") && len(s) >= 10 && s[9] == ':' {
+		drive := strings.ToLower(string(s[8]))
+		rest := strings.ReplaceAll(strings.ReplaceAll(s[10:], `\`, "/"), " ", "%20")
+		return "file:///mnt/" + drive + rest
+	}
+	if len(s) >= 3 && ((s[0] >= 'A' && s[0] <= 'Z') || (s[0] >= 'a' && s[0] <= 'z')) && s[1] == ':' && (s[2] == '\\' || s[2] == '/') {
+		drive := strings.ToLower(string(s[0]))
+		rest := strings.ReplaceAll(strings.ReplaceAll(s[2:], `\`, "/"), " ", "%20")
+		return "file:///mnt/" + drive + rest
+	}
+	return s
 }
 
 // shellQuotable refuses a value that cannot sit in single quotes in a wsl.exe argument: a

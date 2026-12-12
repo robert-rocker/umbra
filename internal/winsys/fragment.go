@@ -53,9 +53,15 @@ func Fragment(distro string, variant umbra.ThemeVariant, face string) ([]byte, e
 	if scheme == "" {
 		return nil, fmt.Errorf("unknown theme variant %q", variant)
 	}
+	profileName := "Umbra · " + distro
+	cmd := "wsl.exe -d " + distro + " --cd ~"
+	if distro == "powershell" {
+		profileName = "Umbra · PowerShell 7"
+		cmd = "pwsh.exe -NoLogo"
+	}
 	doc.Profiles = []fragmentProfile{{
-		Name:        "Umbra · " + distro,
-		Commandline: "wsl.exe -d " + distro + " --cd ~",
+		Name:        profileName,
+		Commandline: cmd,
 		ColorScheme: scheme,
 		Font:        fragmentFont{Face: face},
 	}}

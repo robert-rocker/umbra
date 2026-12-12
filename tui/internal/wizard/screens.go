@@ -336,11 +336,11 @@ func (m Model) viewGH(b *strings.Builder, st palette.Styles) {
 // logos are fastfetch's logos (MIT, logos/LICENSE-fastfetch), as plain text: the colour is the
 // card's, never the file's.
 //
-//go:embed logos/ubuntu.txt logos/fedora.txt logos/arch.txt logos/LICENSE-fastfetch
+//go:embed logos/ubuntu.txt logos/fedora.txt logos/arch.txt logos/powershell.txt logos/LICENSE-fastfetch
 var logos embed.FS
 
 // distroColour is each family's brand colour.
-var distroColour = map[string]string{"ubuntu": "#E95420", "fedora": "#51A2DA", "arch": "#1793D1"}
+var distroColour = map[string]string{"ubuntu": "#E95420", "fedora": "#51A2DA", "arch": "#1793D1", "powershell": "#2BE4FF"}
 
 // logo is a family's logo, "" for one without.
 func logo(family string) string {
@@ -360,6 +360,8 @@ func (m Model) distroLine(d umbra.DistroOption) string {
 		return m.tr.DistroFedora
 	case "arch":
 		return m.tr.DistroArch
+	case "powershell":
+		return m.tr.DistroPowerShell
 	}
 	return d.Label
 }
