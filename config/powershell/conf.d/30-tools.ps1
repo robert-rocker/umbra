@@ -1,20 +1,44 @@
-# Purpose: Load zoxide and mise from pre-generated init caches, and register lazy-loaded
-# PSFzf keybindings (Ctrl+R history, Ctrl+T files, Alt+C dirs) so PSFzf adds ~0 ms at startup.
-# How to remove: Delete this file from config/powershell/conf.d/ and remove cache/zoxide.ps1 & cache/mise.ps1.
+﻿# Purpose: Defer non-prompt-critical tool hooks (zoxide, mise, carapace completions, PSFzf lazy
+# keybindings, and CompletionPredictor) to the first PowerShell.OnIdle tick right after the first
+# prompt renders — keeping $PROFILE startup ~100 ms with zero startup subprocesses or DLL scans.
+# Self-hydrating stubs ensure `z`, `zi`, and `mise` still work immediately even before OnIdle fires.
+# How to remove: Delete this file from config/powershell/conf.d/.
 
-# --- zoxide (cached) ---
-$__zoxideCache = Join-Path $script:UmbraCacheDir 'zoxide.ps1'
-if (Test-Path -LiteralPath $__zoxideCache) {
-    . $__zoxideCache
-}
-Remove-Variable -Name __zoxideCache -ErrorAction SilentlyContinue
+$global:__UmbraDeferredLoaded = $false
+$global:__UmbraDeferredCacheDir = $script:UmbraCacheDir
 
-# --- mise (cached; strictly runtimes: node, pnpm, rust, uv) ---
-$__miseCache = Join-Path $script:UmbraCacheDir 'mise.ps1'
-if (Test-Path -LiteralPath $__miseCache) {
-    . $__miseCache
+# Scriptblock created in top-level/global SessionState so `. $global:__UmbraDeferredInit` inside
+# Register-EngineEvent -Action defines functions/aliases directly in the live global session.
+$global:__UmbraDeferredInit = {
+    if ($global:__UmbraDeferredLoaded) { return }
+    $global:__UmbraDeferredLoaded = $true
+
+    # Remove temporary stubs before loading real zoxide/mise definitions.
+    Remove-Item Function:\global:z, Function:\global:zi, Function:\global:mise -ErrorAction SilentlyContinue
+
+    $cache = $global:__UmbraDeferredCacheDir
+    foreach ($file in @('zoxide.ps1', 'mise.ps1', 'carapace.ps1')) {
+        $p = [System.IO.Path]::Combine($cache, $file)
+        if ([System.IO.File]::Exists($p)) {
+            . $p
+        }
+    }
+
+    if (Get-Module -Name PSReadLine) {
+        $cpDir = [System.IO.Path]::Combine($HOME, 'Documents', 'PowerShell', 'Modules', 'CompletionPredictor')
+        if ([System.IO.Directory]::Exists($cpDir) -and -not (Get-Module -Name CompletionPredictor)) {
+            try {
+                Import-Module $cpDir -Global -ErrorAction Stop
+                Set-PSReadLineOption -PredictionSource HistoryAndPlugin -ErrorAction SilentlyContinue
+            } catch {}
+        }
+    }
 }
-Remove-Variable -Name __miseCache -ErrorAction SilentlyContinue
+
+# Self-hydrating stubs: work in both non-interactive `-Command` and instant first-keystroke typing.
+function global:z    { . $global:__UmbraDeferredInit; z @args }
+function global:zi   { . $global:__UmbraDeferredInit; zi @args }
+function global:mise { . $global:__UmbraDeferredInit; mise @args }
 
 # --- PSFzf (lazy-loaded on first Ctrl+R / Ctrl+T / Alt+C keypress) ---
 if (Get-Module -Name PSReadLine) {
@@ -26,7 +50,7 @@ if (Get-Module -Name PSReadLine) {
             Write-Warning 'PSFzf is not installed. Run bootstrap.ps1 to install it.'
             return
         }
-        Import-Module PSFzf -ErrorAction Stop
+        Import-Module PSFzf -Global -ErrorAction Stop
         Set-PsFzfOption `
             -PSReadlineChordProvider 'Ctrl+t' `
             -PSReadlineChordReverseHistory 'Ctrl+r' `
@@ -57,4 +81,21 @@ if (Get-Module -Name PSReadLine) {
             Invoke-FzfPsReadlineHandlerSetLocation
         }
     }
+
+    # Schedule deferred load on the very first idle tick right after the first prompt renders.
+    $__isInteractive = (-not [Console]::IsInputRedirected) -and (-not [Console]::IsOutputRedirected)
+    if ($__isInteractive) {
+        foreach ($__a in [Environment]::GetCommandLineArgs()) {
+            if ($__a -match '^-([cC](ommand)?|[fF](ile)?|[eE](ncodedCommand)?)$') {
+                $__isInteractive = $false
+                break
+            }
+        }
+    }
+    if ($__isInteractive) {
+        $null = Register-EngineEvent -SourceIdentifier PowerShell.OnIdle -MaxTriggerCount 1 -MessageData $global:__UmbraDeferredInit -Action {
+            try { . $Event.MessageData } catch {}
+        }
+    }
+    Remove-Variable -Name __isInteractive, __a -ErrorAction SilentlyContinue
 }

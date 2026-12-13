@@ -15,6 +15,15 @@ $script:UmbraRepoRoot = [System.IO.Path]::GetDirectoryName([System.IO.Path]::Get
 $script:UmbraCacheDir = [System.IO.Path]::Combine($PSScriptRoot, 'cache')
 
 $__umbraBench = $env:UMBRA_PROFILE_BENCH -eq '1'
+if (-not $__umbraBench) {
+    $__bundle = [System.IO.Path]::Combine($script:UmbraCacheDir, 'profile.bundle.ps1')
+    if ([System.IO.File]::Exists($__bundle)) {
+        . $__bundle
+        Remove-Variable -Name __umbraBench, __bundle -ErrorAction SilentlyContinue
+        return
+    }
+    Remove-Variable -Name __bundle -ErrorAction SilentlyContinue
+}
 if ($__umbraBench) {
     $global:__UmbraProfileTimings = [System.Collections.Generic.List[pscustomobject]]::new()
     $__umbraTotalSw = [System.Diagnostics.Stopwatch]::StartNew()
