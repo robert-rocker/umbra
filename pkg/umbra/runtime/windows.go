@@ -370,9 +370,14 @@ func (e *engine) findPowerShellBootstrap() string {
 		roots = append(roots, wd)
 	}
 	for _, r := range roots {
-		p := filepath.Join(r, "config", "powershell", "bootstrap.ps1")
-		if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
-			return p
+		for _, rel := range []string{
+			filepath.Join("config", "powershell", "bootstrap.ps1"),
+			filepath.Join("share", "powershell", "bootstrap.ps1"),
+		} {
+			p := filepath.Join(r, rel)
+			if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
+				return p
+			}
 		}
 	}
 	return ""
