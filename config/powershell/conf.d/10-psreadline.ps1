@@ -8,31 +8,9 @@ if (-not (Get-Module -Name PSReadLine)) {
     return
 }
 
-# Load CompletionPredictor directly (no slow Get-Module -ListAvailable scan).
-# Guard: only load in interactive console sessions without -Command/-File to avoid
-# an upstream CompletionPredictor 0.1.1 background-runspace deadlock on non-interactive exit.
+# Start with instant History predictions in ListView (0 ms extra DLL load).
+# CompletionPredictor is loaded seamlessly right after the first prompt renders by 30-tools.ps1's PowerShell.OnIdle hook.
 $__predictionSource = 'History'
-$__isInteractivePrompt = (-not [Console]::IsInputRedirected) -and (-not [Console]::IsOutputRedirected)
-if ($__isInteractivePrompt) {
-    $__cliArgs = [Environment]::GetCommandLineArgs()
-    foreach ($__a in $__cliArgs) {
-        if ($__a -match '^-([cC](ommand)?|[fF](ile)?|[eE](ncodedCommand)?)$') {
-            $__isInteractivePrompt = $false
-            break
-        }
-    }
-    Remove-Variable -Name __cliArgs, __a -ErrorAction SilentlyContinue
-}
-$__cpDir = Join-Path $HOME 'Documents\PowerShell\Modules\CompletionPredictor'
-if ($__isInteractivePrompt -and [System.IO.Directory]::Exists($__cpDir)) {
-    try {
-        Import-Module $__cpDir -ErrorAction Stop
-        $__predictionSource = 'HistoryAndPlugin'
-    } catch {
-        $__predictionSource = 'History'
-    }
-}
-Remove-Variable -Name __isInteractivePrompt, __cpDir -ErrorAction SilentlyContinue
 
 # Filter sensitive commands and leading-space commands (zsh HIST_IGNORE_SPACE parity) from history.
 $__sensitiveHistoryPattern = '(?i)(^|\s)(password|passwd|secret|token|apikey|api[_-]?key|access[_-]?key|client[_-]?secret|authorization:|bearer\s+|gh[pousr]_[A-Za-z0-9_]+|sk-[A-Za-z0-9_-]{16,}|aws_secret|x-api-key|-asplaintext\b)'

@@ -1,9 +1,12 @@
-# Purpose: Register lazy CLI tab completions from pre-generated Carapace cache
-# (covering git, gh, docker, pnpm, kubectl, winget, and 500+ CLIs via Register-ArgumentCompleter stubs).
+# Purpose: CLI tab completions (Carapace) are pre-cached in cache/carapace.ps1 and loaded on the
+# first PowerShell.OnIdle tick by 30-tools.ps1 (0 ms startup cost). If 30-tools.ps1 was removed,
+# this module falls back to loading cache/carapace.ps1 directly.
 # How to remove: Delete this file from config/powershell/conf.d/ and remove cache/carapace.ps1.
 
-$__carapaceCache = Join-Path $script:UmbraCacheDir 'carapace.ps1'
-if (Test-Path -LiteralPath $__carapaceCache) {
-    . $__carapaceCache
+if (-not $global:__UmbraDeferredInit) {
+    $__carapaceCache = [System.IO.Path]::Combine($script:UmbraCacheDir, 'carapace.ps1')
+    if ([System.IO.File]::Exists($__carapaceCache)) {
+        . $__carapaceCache
+    }
+    Remove-Variable -Name __carapaceCache -ErrorAction SilentlyContinue
 }
-Remove-Variable -Name __carapaceCache -ErrorAction SilentlyContinue

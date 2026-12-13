@@ -47,6 +47,13 @@ $env:EZA_COLORS = 'di=38;2;108;155;255:ex=38;2;61;245;160:ln=38;2;43;228;255:da=
 # --- Carapace Completion Bridges ---
 $env:CARAPACE_BRIDGES = 'zsh,fish,bash,inshellisense'
 
+# --- mise shims on PATH immediately (<0.1 ms, zero subprocesses) ---
+$__miseShims = [System.IO.Path]::Combine($env:LOCALAPPDATA, 'mise', 'shims')
+if ([System.IO.Directory]::Exists($__miseShims) -and -not ($env:PATH -split ';' -contains $__miseShims)) {
+    $env:PATH = "$__miseShims;$env:PATH"
+}
+Remove-Variable -Name __miseShims -ErrorAction SilentlyContinue
+
 # --- Editor Defaults (fast direct path probe, <1 ms; prefer nvim, else code --wait) ---
 if (-not $env:EDITOR) {
     $__vsCode = [System.IO.Path]::Combine($env:LOCALAPPDATA, 'Programs', 'Microsoft VS Code', 'bin', 'code.cmd')
