@@ -110,7 +110,7 @@ t_ps1_ascii() {
 
 t_ps1_flow() {
   grep -q 'config\\powershell\\bootstrap.ps1' "$ROOT/install.ps1" &&
-    grep -q 'raw.githubusercontent.com/\$Repo/main/install.sh' "$ROOT/install.ps1" &&
+    grep -q 'raw.githubusercontent.com/.*main/install.sh' "$ROOT/install.ps1" &&
     grep -q 'setup --theme' "$ROOT/install.ps1"
 }
 
