@@ -110,6 +110,47 @@ function Invoke-UmbraWindowsInstaller {
         }
     }
 
+    function Resolve-OnlineWslDistro([string]$Family) {
+        $fallback = @{ arch = "archlinux"; ubuntu = "Ubuntu-24.04"; fedora = "FedoraLinux-44" }
+        $wslCmd = Get-Command wsl.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        if (-not $wslCmd) { return $fallback[$Family] }
+        try {
+            $prevEnc = [Console]::OutputEncoding
+            [Console]::OutputEncoding = [System.Text.Encoding]::Unicode
+            $raw = & $wslCmd.Source --list --online 2>$null
+            [Console]::OutputEncoding = $prevEnc
+            $names = [System.Collections.Generic.List[string]]::new()
+            $inTable = $false
+            foreach ($line in $raw) {
+                $clean = ($line -replace "`0", "").Trim()
+                if (-not $clean) { continue }
+                if ($clean -match '^NAME\s+') { $inTable = $true; continue }
+                if ($inTable -and $clean -match '^([A-Za-z0-9._-]+)\s+') {
+                    $names.Add($Matches[1])
+                }
+            }
+            if ($Family -eq "arch") {
+                $m = $names | Where-Object { $_ -ieq "archlinux" -or $_ -imatch '^arch' } | Select-Object -First 1
+                if ($m) { return $m }
+            } elseif ($Family -eq "fedora") {
+                $m = $names | Where-Object { $_ -imatch '^FedoraLinux-\d+' } |
+                    Sort-Object { [int]($_ -replace '^FedoraLinux-', '') } -Descending |
+                    Select-Object -First 1
+                if ($m) { return $m }
+                $m2 = $names | Where-Object { $_ -imatch 'fedora' } | Select-Object -First 1
+                if ($m2) { return $m2 }
+            } elseif ($Family -eq "ubuntu") {
+                $m = $names | Where-Object { $_ -imatch '^Ubuntu-\d+\.\d+$' } |
+                    Sort-Object { [version]($_ -replace '^Ubuntu-', '') } -Descending |
+                    Select-Object -First 1
+                if ($m) { return $m }
+                $m2 = $names | Where-Object { $_ -ieq "Ubuntu" } | Select-Object -First 1
+                if ($m2) { return $m2 }
+            }
+        } catch {}
+        return $fallback[$Family]
+    }
+
     function Find-ExistingDistro([string]$Family, [string[]]$Installed) {
         foreach ($d in $Installed) {
             if ($Family -eq "arch" -and $d -match 'arch') { return $d }
@@ -831,8 +872,7 @@ function Invoke-UmbraWindowsInstaller {
             return
         }
 
-        $onlineMap = @{ arch = "archlinux"; ubuntu = "Ubuntu-24.04"; fedora = "FedoraLinux-42" }
-        $onlineId = $onlineMap[$Family]
+        $onlineId = Resolve-OnlineWslDistro $Family
         $existing = Find-ExistingDistro $Family $InstalledDistros
         $distroName = if ($env:UMBRA_DISTRO) { $env:UMBRA_DISTRO } elseif ($existing) { $existing } else { $onlineId }
 
@@ -871,17 +911,19 @@ function Invoke-UmbraWindowsInstaller {
         $prep = ""
         if ($Family -eq "arch") {
             $prep = "if ! command -v curl >/dev/null 2>&1 || ! command -v sudo >/dev/null 2>&1; then pacman-key --init && pacman-key --populate archlinux && pacman -Sy --noconfirm --needed curl bash ca-certificates sudo; fi; "
+        } elseif ($Family -eq "fedora") {
+            $prep = "if ! command -v curl >/dev/null 2>&1 || ! command -v sudo >/dev/null 2>&1; then dnf install -y curl bash ca-certificates sudo; fi; "
         }
-        $handoff = "set -e; ${prep}f=`$(mktemp); curl -fsSL '$installShUrl' -o `$f; ${envPrefix}bash `$f setup --theme '$ThemeKey'"
+        $handoff = "set -e; ${prep}curl -fsSL '$installShUrl' -o /tmp/umbra-install.sh; trap 'rm -f /tmp/umbra-install.sh' EXIT; ${envPrefix}bash /tmp/umbra-install.sh setup --theme '$ThemeKey'"
 
         if ($DryRun) {
             Write-Host "  [dry-run] would launch Linux Corona TUI inside WSL '$distroName':"
-            Write-Host "  [dry-run] wsl.exe -d $distroName -u root -- sh -c `"$handoff`""
+            Write-Host "  [dry-run] wsl.exe -d $distroName -u root --exec /bin/sh -c `"$handoff`""
             return
         }
 
         Write-Host "  Handing off to Umbra Linux Corona TUI inside '$distroName'..." -ForegroundColor Cyan
-        & wsl.exe -d $distroName -u root -- sh -c $handoff
+        & wsl.exe -d $distroName -u root --exec /bin/sh -c $handoff
         if ($LASTEXITCODE -ne 0) {
             throw "umbra: WSL setup inside '$distroName' exited with code $LASTEXITCODE"
         }
