@@ -910,9 +910,9 @@ function Invoke-UmbraWindowsInstaller {
 
         $prep = ""
         if ($Family -eq "arch") {
-            $prep = "if ! command -v curl >/dev/null 2>&1 || ! command -v sudo >/dev/null 2>&1; then pacman-key --init && pacman-key --populate archlinux && pacman -Sy --noconfirm --needed curl bash ca-certificates sudo; fi; "
+            $prep = "if ! command -v curl >/dev/null 2>&1 || ! command -v sudo >/dev/null 2>&1 || ! command -v awk >/dev/null 2>&1 || ! command -v tar >/dev/null 2>&1; then pacman-key --init && pacman-key --populate archlinux && pacman -Sy --noconfirm --needed curl gawk tar gzip bash ca-certificates sudo; fi; "
         } elseif ($Family -eq "fedora") {
-            $prep = "if ! command -v curl >/dev/null 2>&1 || ! command -v sudo >/dev/null 2>&1; then dnf install -y curl bash ca-certificates sudo; fi; "
+            $prep = "if ! command -v curl >/dev/null 2>&1 || ! command -v sudo >/dev/null 2>&1 || ! command -v awk >/dev/null 2>&1 || ! command -v tar >/dev/null 2>&1 || ! command -v gzip >/dev/null 2>&1; then dnf install -y curl gawk tar gzip bash ca-certificates sudo; fi; "
         }
         $handoff = "set -e; ${prep}curl -fsSL '$installShUrl' -o /tmp/umbra-install.sh; trap 'rm -f /tmp/umbra-install.sh' EXIT; ${envPrefix}bash /tmp/umbra-install.sh setup --theme '$ThemeKey'"
 
@@ -924,6 +924,10 @@ function Invoke-UmbraWindowsInstaller {
 
         Write-Host "  Handing off to Umbra Linux Corona TUI inside '$distroName'..." -ForegroundColor Cyan
         & wsl.exe -d $distroName -u root --exec /bin/sh -c $handoff
+        if ($LASTEXITCODE -eq 130) {
+            Write-Host "`nExiting Umbra without changes." -ForegroundColor DarkGray
+            return
+        }
         if ($LASTEXITCODE -ne 0) {
             throw "umbra: WSL setup inside '$distroName' exited with code $LASTEXITCODE"
         }

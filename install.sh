@@ -73,16 +73,16 @@ fi
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
-if ! curl -fsSL "${base_url}/checksums.txt" -o "${tmp}/checksums.txt"; then
-  if [ -z "${UMBRA_RELEASE_URL:-}" ] && [ "$VERSION" = "latest" ]; then
+if [ -z "${UMBRA_RELEASE_URL:-}" ] && [ "$VERSION" = "latest" ]; then
+  if ! curl -fsL "${base_url}/checksums.txt" -o "${tmp}/checksums.txt" 2>/dev/null; then
     tag="$(curl -fsSL -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/${REPO}/releases?per_page=1" \
       | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
     [ -n "$tag" ] || { echo "umbra: could not resolve latest release for ${REPO}" >&2; exit 1; }
     base_url="https://github.com/${REPO}/releases/download/${tag}"
     curl -fsSL "${base_url}/checksums.txt" -o "${tmp}/checksums.txt"
-  else
-    exit 1
   fi
+else
+  curl -fsSL "${base_url}/checksums.txt" -o "${tmp}/checksums.txt"
 fi
 
 # fetch <asset>: download one release asset into $tmp and check it against checksums.txt.
