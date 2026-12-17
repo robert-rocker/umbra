@@ -134,15 +134,48 @@ func (e *engine) WindowsState() (umbra.WindowsState, error) {
 			return umbra.WindowsState{}, fmt.Errorf("list the online distros: %w", err)
 		}
 		installed, _ = c.Installed(ctx) // no distro installed can be an error: none
+		for _, in := range installed {
+			st.AllInstalled = append(st.AllInstalled, in.Name)
+		}
+		st.WSLVersion = c.Version(ctx)
+		st.SupportsNamedInstall = c.SupportsNameFlag(ctx)
 	}
 	for _, f := range windowsFamilies {
 		opt := umbra.DistroOption{Family: string(f.family), Label: f.label}
-		if name, existing, ok := wsl.Pick(f.family, online, installed); ok {
-			opt.Online, opt.Existing = name, existing
+		if f.family == "powershell" {
+			opt.Existing = e.detectPowerShellExisting()
+		} else {
+			opt.Existing = wsl.AllExisting(f.family, installed)
+			if name, _, ok := wsl.Pick(f.family, online, nil); ok {
+				opt.Online = name
+			}
 		}
 		st.Distros = append(st.Distros, opt)
 	}
 	return st, nil
+}
+
+// detectPowerShellExisting reports whether Umbra is already configured for PowerShell 7 on
+// this Windows host (by checking the pwsh 7 $PROFILE for Umbra wiring or the Umbra PowerShell
+// Windows Terminal fragment).
+func (e *engine) detectPowerShellExisting() []string {
+	home := e.detectEnv().HomeDir
+	if home != "" {
+		prof := filepath.Join(home, "Documents", "PowerShell", "Microsoft.PowerShell_profile.ps1")
+		if raw, err := os.ReadFile(prof); err == nil {
+			low := strings.ToLower(string(raw))
+			if strings.Contains(low, "umbra") || strings.Contains(low, "config\\powershell\\microsoft.powershell_profile.ps1") {
+				return []string{"pwsh 7"}
+			}
+		}
+	}
+	if lad := strings.TrimSpace(e.probe.Getenv("LOCALAPPDATA")); lad != "" {
+		frag := filepath.Join(lad, "Microsoft", "Windows Terminal", "Fragments", "Umbra", "umbra-powershell.json")
+		if _, err := os.Stat(frag); err == nil {
+			return []string{"pwsh 7"}
+		}
+	}
+	return nil
 }
 
 func themeOr(v umbra.ThemeVariant) umbra.ThemeVariant {
@@ -208,7 +241,15 @@ func (e *engine) WindowsSetup(m umbra.WindowsManifest, emit umbra.EventHandler) 
 	if !validFamily(m.Family) {
 		return umbra.WindowsReport{}, fmt.Errorf("invalid distro %q: must be ubuntu, fedora, arch or powershell", m.Family)
 	}
-	run := &windowsRun{emit: emit}
+	rl := openRunLog(e.detectEnv().StateDir)
+	defer rl.Close()
+	logEmit := func(ev umbra.Event) {
+		rl.WriteEvent(ev)
+		if emit != nil {
+			emit(ev)
+		}
+	}
+	run := &windowsRun{emit: logEmit, rep: umbra.WindowsReport{LogPath: rl.Path()}}
 	c := wsl.Client{R: e.runner}
 	save := func() error {
 		return saveWindowsSaved(path, windowsSaved{Manifest: m, Phases: run.rep.Phases, PendingRestart: run.rep.RestartNeeded, Distro: run.rep.Distro})
@@ -266,10 +307,47 @@ func (e *engine) WindowsSetup(m umbra.WindowsManifest, emit umbra.EventHandler) 
 		return run.rep, save()
 	}
 
-	// distro_install: reuse an installed distro of the family, never install a second one.
+	// distro_install: install into an existing distro, or create a named copy when requested.
 	run.phase(phaseDistroInstall, "installing the distro", func() (string, string) {
 		installed, _ := c.Installed(ctx) // no distro installed can be an error: none
 		online, onlineErr := c.Online(ctx)
+		switch m.DistroMode {
+		case "new":
+			onlineName, _, ok := wsl.Pick(wsl.Family(m.Family), online, nil)
+			if !ok {
+				if onlineErr != nil {
+					fatal = fmt.Errorf("list the online distros: %w", onlineErr)
+				} else {
+					fatal = fmt.Errorf("no %s distro is offered by wsl.exe --list --online", m.Family)
+				}
+				return "fail", fatal.Error()
+			}
+			target := strings.TrimSpace(m.DistroName)
+			if target == "" {
+				target = onlineName
+			}
+			run.rep.Distro = target
+			var err error
+			if target != onlineName {
+				err = c.InstallNamed(ctx, onlineName, target)
+			} else {
+				err = c.Install(ctx, onlineName)
+			}
+			if err != nil {
+				fatal = fmt.Errorf("install %s: %w", target, err)
+				return "fail", fatal.Error()
+			}
+			return "ok", target + " installed"
+		case "into":
+			if target := strings.TrimSpace(m.DistroName); target != "" {
+				for _, in := range installed {
+					if strings.EqualFold(in.Name, target) {
+						run.rep.Distro = in.Name
+						return "skipped", "already installed"
+					}
+				}
+			}
+		}
 		name, existing, ok := wsl.Pick(wsl.Family(m.Family), online, installed)
 		switch {
 		case !ok && onlineErr != nil:
@@ -279,10 +357,19 @@ func (e *engine) WindowsSetup(m umbra.WindowsManifest, emit umbra.EventHandler) 
 			fatal = fmt.Errorf("no %s distro is offered by wsl.exe --list --online", m.Family)
 			return "fail", fatal.Error()
 		}
-		run.rep.Distro = name
 		if existing {
+			run.rep.Distro = name
 			return "skipped", "already installed"
 		}
+		if target := strings.TrimSpace(m.DistroName); target != "" && target != name {
+			run.rep.Distro = target
+			if err := c.InstallNamed(ctx, name, target); err != nil {
+				fatal = fmt.Errorf("install %s: %w", target, err)
+				return "fail", fatal.Error()
+			}
+			return "ok", target + " installed"
+		}
+		run.rep.Distro = name
 		if err := c.Install(ctx, name); err != nil {
 			fatal = fmt.Errorf("install %s: %w", name, err)
 			return "fail", fatal.Error()

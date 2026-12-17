@@ -44,12 +44,22 @@ func (m Model) updateReview(key string) (tea.Model, tea.Cmd) {
 		return m.updateWinReview(key)
 	}
 	switch key {
+	case "left", "h":
+		m.reviewBtn = max(0, m.reviewBtn-1)
+	case "right", "l":
+		m.reviewBtn = min(2, m.reviewBtn+1)
 	case "esc":
 		return m.enter(ScreenGH), nil
 	case "d":
 		m.dryRun = !m.dryRun
 		return m.gate(), nil // a real run may need a password the dry run did not
 	case "enter":
+		if m.reviewBtn == 2 {
+			return m.enter(ScreenGH), nil
+		}
+		if m.reviewBtn == 1 && !m.dryRun {
+			m.dryRun = true
+		}
 		if m.planning || m.planErr != nil {
 			return m, nil
 		}
@@ -83,6 +93,12 @@ func (m Model) viewReview(b *strings.Builder, st palette.Styles) {
 	}
 	if m.saveErr != nil {
 		b.WriteString("\n" + st.Error.Render(fmt.Sprintf(m.tr.SaveFailed, m.saveErr)) + "\n")
+	}
+	if m.width >= 60 && m.height >= 16 {
+		b.WriteString("\n" + st.Muted.Render("Next time") + "\n")
+		b.WriteString(st.InfoStyle.Render(m.nextTimeCommand()) + "\n\n")
+		m.writeReviewButtons(b, st)
+		return
 	}
 	b.WriteString("\n" + st.Muted.Render(m.tr.HelpReview))
 }

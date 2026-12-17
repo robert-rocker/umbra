@@ -159,7 +159,7 @@ func TestWSLScreenOnlyWhenOff(t *testing.T) {
 
 func TestDistroScreenMarksExisting(t *testing.T) {
 	eng := winEngine(true)
-	eng.winState.Distros[1].Existing = true // fedora
+	eng.winState.Distros[1].Existing = []string{"FedoraLinux-42"} // fedora
 	m := boot(t, eng)
 	v := m.View().Content
 	for _, s := range []string{"Ubuntu LTS: the most common", "Fedora: recent and upstream", "Arch: rolling, minimal"} {

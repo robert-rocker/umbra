@@ -114,7 +114,42 @@ func (m Model) updateUser(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) viewUser(b *strings.Builder, st palette.Styles) {
-	b.WriteString(st.Title.Render(m.tr.UserTitle) + "\n\n")
+	b.WriteString(st.Title.Render(m.tr.UserTitle) + "\n")
+	if m.width >= 60 && m.height >= 16 {
+		if m.distroName != "" {
+			b.WriteString(st.Muted.Render(m.distroName+" has no user yet. This one gets sudo.") + "\n\n")
+		} else {
+			b.WriteString("\n")
+		}
+		boxW := min(38, max(24, m.activeLayout().L.CW-12))
+		drawField := func(idx int, label, val, hint string) {
+			active := m.field == idx
+			bRole := "border"
+			lblSt := st.Muted
+			if active {
+				bRole = "accent"
+				lblSt = st.Title
+			}
+			b.WriteString(lblSt.Render(label) + "\n")
+			for _, line := range st.InputBox(val, boxW, bRole, active) {
+				b.WriteString(line + "\n")
+			}
+			if hint != "" {
+				b.WriteString(st.Muted.Render("  "+hint) + "\n")
+			}
+			b.WriteString("\n")
+		}
+		drawField(0, m.tr.UserName, m.inputs.name, "")
+		if m.field >= 1 || m.askPassword {
+			drawField(1, m.tr.UserPassword, mask(m.inputs.pw), "for sudo · never saved")
+		}
+		if m.field >= 2 {
+			drawField(2, m.tr.UserConfirm, mask(m.inputs.confirm), "")
+		}
+		m.writeMsg(b, st)
+		return
+	}
+	b.WriteString("\n")
 	m.writeField(b, st, m.field == 0, m.tr.UserName, m.inputs.name)
 	if m.field >= 1 {
 		m.writeField(b, st, m.field == 1, m.tr.UserPassword, mask(m.inputs.pw))
@@ -187,7 +222,9 @@ func (m Model) viewSources(b *strings.Builder, st palette.Styles) {
 	b.WriteString("\n")
 	m.writeField(b, st, true, m.tr.SourcesAgent+" ("+sourceAgents[m.srcAgent]+")", m.inputs.src)
 	m.writeMsg(b, st)
-	b.WriteString("\n" + st.Muted.Render(m.tr.HelpSources))
+	if m.width < 60 || m.height < 16 {
+		b.WriteString("\n" + st.Muted.Render(m.tr.HelpSources))
+	}
 }
 
 // ---- Agents ----
@@ -234,7 +271,9 @@ func (m Model) viewAgents(b *strings.Builder, st palette.Styles) {
 		m.writeField(b, st, m.field == 1, m.tr.AgentsEmail, email)
 		m.writeField(b, st, m.field == 2, m.tr.AgentsToken, mask(m.inputs.token))
 	}
-	b.WriteString("\n" + st.Muted.Render(m.tr.HelpTicks))
+	if m.width < 60 || m.height < 16 {
+		b.WriteString("\n" + st.Muted.Render(m.tr.HelpTicks))
+	}
 }
 
 // ---- sudo ----
@@ -260,5 +299,7 @@ func (m Model) viewSudo(b *strings.Builder, st palette.Styles) {
 	b.WriteString(st.Muted.Render(m.tr.SudoDesc) + "\n\n")
 	m.writeField(b, st, true, m.tr.SudoPassword, mask(m.inputs.sudo))
 	m.writeMsg(b, st)
-	b.WriteString("\n" + st.Muted.Render(m.tr.HelpSudo))
+	if m.width < 60 || m.height < 16 {
+		b.WriteString("\n" + st.Muted.Render(m.tr.HelpSudo))
+	}
 }

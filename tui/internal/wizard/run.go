@@ -255,9 +255,18 @@ func (m Model) cancelRun() (Model, tea.Cmd) {
 	return m, nil
 }
 
-// noteEvent folds a stage event (on Windows, a phase event) into the table; every other event
-// is not the table's business.
+// noteEvent folds a stage event (on Windows, a phase event) into the table and appends every
+// non-secret event into the live 200-line log ring buffer.
 func (m *Model) noteEvent(ev umbra.Event, now time.Time) {
+	ts := now.UTC().Format("15:04:05")
+	if ev.ActionID != "" || ev.Message != "" {
+		txt := strings.TrimSpace(ev.ActionID + " " + ev.Message)
+		logSt := ev.Status
+		if logSt == "start" {
+			logSt = "run"
+		}
+		m.appendLog(ts, txt, logSt)
+	}
 	want := "stage"
 	if m.win {
 		want = "windows"
@@ -268,6 +277,10 @@ func (m *Model) noteEvent(ev umbra.Event, now time.Time) {
 	status := ev.Status
 	if status == "start" {
 		status = "running"
+	}
+	if status == "running" {
+		m.activeStage = ev.ActionID
+		m.slowWarning = ""
 	}
 	for i := range m.rows {
 		r := &m.rows[i]
@@ -290,19 +303,22 @@ func (m Model) viewRunning(b *strings.Builder, st palette.Styles) {
 	}
 	b.WriteString(st.Title.Render(title) + "\n")
 	b.WriteString(m.runningProgressBar(st) + "\n\n")
-	now := time.Now()
-	spin := spinnerFrames[m.frame%len(spinnerFrames)]
+	now := m.clock()
+	spin := "◐"
+	if !m.noMotion() {
+		spin = spinnerFrames[m.frame%len(spinnerFrames)]
+	}
 	for _, r := range m.rows {
-		style, secs, mark := st.Muted, "", "  "
+		style, secs, mark := st.Muted, "", "○ "
 		switch r.status {
 		case "running":
 			style, secs, mark = st.Normal, fmt.Sprintf("%.1fs", now.Sub(r.started).Seconds()), spin+" "
 		case "ok":
 			style, secs, mark = st.OK, fmt.Sprintf("%.1fs", r.seconds), "✓ "
 		case "partial", "skipped":
-			style, secs, mark = st.Warn, fmt.Sprintf("%.1fs", r.seconds), "· "
+			style, secs, mark = st.Warn, fmt.Sprintf("%.1fs", r.seconds), "– "
 		case "failed", "fail":
-			style, secs, mark = st.Error, fmt.Sprintf("%.1fs", r.seconds), "✗ "
+			style, secs, mark = st.Error, fmt.Sprintf("%.1fs", r.seconds), "✕ "
 		}
 		b.WriteString(style.Render(fmt.Sprintf("%s%-*s %-8s %7s", mark, width, r.name, r.status, secs)) + "\n")
 	}
@@ -332,6 +348,40 @@ func (m Model) viewReport(b *strings.Builder, st palette.Styles) {
 		return
 	}
 	rep := m.rep
+	if m.width >= 60 && m.height >= 16 && rep.OK && m.runErr == nil {
+		passed := 0
+		for _, s := range rep.Stages {
+			if s.Status == umbra.StageOK || s.Status == umbra.StageSkipped {
+				passed++
+			}
+		}
+		b.WriteString(st.StatusChip(palette.StatusOK) + st.SurfaceBg.Render("  ") +
+			st.Title.Render(fmt.Sprintf("Umbra is set up. %d of %d passed.", passed, max(1, len(rep.Stages)))) + "\n\n")
+		b.WriteString(st.Muted.Render("Your prompt") + "\n")
+		user := m.env.User
+		if user == "" && rep.Manifest.User != nil {
+			user = rep.Manifest.User.Name
+		}
+		if user == "" {
+			user = "dev"
+		}
+		host := orDash(m.distroName)
+		promptTxt := fmt.Sprintf("%s@%s ~/code/umbra main ❯", user, host)
+		boxW := min(max(30, m.activeLayout().L.CW), 56)
+		for _, line := range st.InputBox(promptTxt, boxW, "border", true) {
+			b.WriteString(line + "\n")
+		}
+		b.WriteString("\n" + st.Title.Render("Installed") + "\n")
+		b.WriteString(st.Muted.Render("target   ") + st.Normal.Render(orDash(string(m.env.Target))) + "\n")
+		b.WriteString(st.Muted.Render("shell    ") + st.Normal.Render(string(rep.Manifest.Shell.Name)+" + starship") + "\n")
+		b.WriteString(st.Muted.Render("profile  ") + st.Normal.Render(string(rep.Manifest.Profile)) + "\n")
+		b.WriteString(st.Muted.Render("theme    ") + st.Normal.Render(string(rep.Manifest.Theme)) + "\n\n")
+		b.WriteString(st.Title.Render("Next") + "\n")
+		b.WriteString(st.Selected.Render("1 ") + st.Normal.Render("New tab  ") + st.InfoStyle.Render("Windows Terminal › Umbra") + "\n")
+		b.WriteString(st.Selected.Render("2 ") + st.Normal.Render("Here     ") + st.InfoStyle.Render("exec "+string(rep.Manifest.Shell.Name)) + "\n")
+		b.WriteString(st.Selected.Render("3 ") + st.Normal.Render("Later    ") + st.InfoStyle.Render("umbra setup") + "\n")
+		return
+	}
 	title, style := m.tr.DoneTitle, st.OK
 	if !rep.OK || m.runErr != nil {
 		title, style = m.tr.ReportFailed, st.Error
@@ -426,6 +476,9 @@ func (m Model) viewWinReport(b *strings.Builder, st palette.Styles) {
 // Failed reports whether the finished run did not succeed (the exit code is 1). On Windows only
 // a fatal phase (WindowsSetup's error) fails: a failed terminal phase is reported, not fatal.
 func (m Model) Failed() bool {
+	if m.screen == ScreenFailed {
+		return true
+	}
 	if m.screen != ScreenDone {
 		return false
 	}

@@ -59,6 +59,41 @@ func (c Client) Install(ctx context.Context, online string) error {
 	return err
 }
 
+// InstallNamed installs the online distro under a custom WSL name (WSL 2.4.4+ `--name`).
+// When name is empty or equals online, it falls back to Install.
+func (c Client) InstallNamed(ctx context.Context, online, name string) error {
+	if name == "" || strings.EqualFold(name, online) {
+		return c.Install(ctx, online)
+	}
+	_, err := c.R.Run(ctx, exe, "--install", online, "--name", name, "--no-launch")
+	return err
+}
+
+// SupportsNameFlag reports whether the installed wsl.exe advertises `--name` in `--help`.
+func (c Client) SupportsNameFlag(ctx context.Context) bool {
+	out, err := c.R.Run(ctx, exe, "--help")
+	if err != nil && out == "" {
+		return false
+	}
+	return strings.Contains(decode(out), "--name")
+}
+
+var wslVerRe = regexp.MustCompile(`\d+\.\d+(?:\.\d+){0,2}`)
+
+// Version returns the first numeric version reported by `wsl.exe --version`, or "".
+func (c Client) Version(ctx context.Context) string {
+	out, err := c.R.Run(ctx, exe, "--version")
+	if err != nil && out == "" {
+		return ""
+	}
+	for _, line := range strings.Split(decode(out), "\n") {
+		if m := wslVerRe.FindString(line); m != "" {
+			return m
+		}
+	}
+	return ""
+}
+
 // Terminate stops the named distro.
 func (c Client) Terminate(ctx context.Context, name string) error {
 	_, err := c.R.Run(ctx, exe, "--terminate", name)
@@ -82,6 +117,17 @@ func inFamily(f Family, name string) bool {
 		return strings.EqualFold(name, "archlinux")
 	}
 	return false
+}
+
+// AllExisting returns every installed distro belonging to family f, in `wsl --list --quiet` order.
+func AllExisting(f Family, installed []Installed) []string {
+	var out []string
+	for _, i := range installed {
+		if inFamily(f, i.Name) {
+			out = append(out, i.Name)
+		}
+	}
+	return out
 }
 
 // Pick chooses the distro of family f. An installed one of the family wins (the first that
