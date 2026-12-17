@@ -60,13 +60,15 @@ func openTUI(look func(string) (string, error), ttyOK func() bool) (string, bool
 
 // tuiPassthrough are the flags `umbra setup` hands to `umbra-tui setup`, in this order: none
 // is secret (the TUI asks for passwords itself), and the stdin ones are never among them.
-var tuiPassthrough = []string{"resume", "dry-run", "until", "mode", "theme", "manifest-dir", "home-dir", "state-dir"}
+var tuiPassthrough = []string{"resume", "dry-run", "until", "mode", "theme", "from-windows", "distro-name", "manifest-dir", "home-dir", "state-dir"}
 
-// hiddenSetupFlag and pauseOnExitFlag are the flags `umbra setup -h` leaves out: only Umbra
-// passes them (the root run's handoff, and the RunOnce command after a Windows restart).
+// hiddenSetupFlag, pauseOnExitFlag, fromWindowsFlag and distroNameFlag are left out of
+// `umbra setup -h`: only Umbra passes them across handoffs and RunOnce restarts.
 const (
 	hiddenSetupFlag = "handoff-child"
 	pauseOnExitFlag = "pause-on-exit"
+	fromWindowsFlag = "from-windows"
+	distroNameFlag  = "distro-name"
 )
 
 // setupUsage is flag's default usage without the hidden flags.
@@ -74,7 +76,7 @@ func setupUsage(fl *flag.FlagSet) {
 	shown := flag.NewFlagSet(fl.Name(), flag.ContinueOnError)
 	shown.SetOutput(fl.Output())
 	fl.VisitAll(func(f *flag.Flag) {
-		if f.Name != hiddenSetupFlag && f.Name != pauseOnExitFlag {
+		if f.Name != hiddenSetupFlag && f.Name != pauseOnExitFlag && f.Name != fromWindowsFlag && f.Name != distroNameFlag {
 			shown.Var(f.Value, f.Name, f.Usage)
 			shown.Lookup(f.Name).DefValue = f.DefValue
 		}
@@ -103,7 +105,10 @@ func runSetup(args []string, stdout, stderr io.Writer, newEng engineFactory) int
 	themeFlag := fl.String("theme", "", "theme variant (umbra, void or lux); unattended it overrides the manifest's, with the TUI it is preselected")
 	until := fl.String("until", "", "stop after this stage; the later ones are not run")
 	distro := fl.String("distro", "", "Windows: the WSL distro, ubuntu, fedora or arch; set up without the TUI")
+	distroCustomName := fl.String("name", "", "Windows: custom name for a new WSL distro (requires WSL 2.4.4+)")
 	noTerminal := fl.Bool("no-terminal", false, "Windows: skip the Nerd Font and the Windows Terminal profile")
+	fromWindows := fl.Bool(fromWindowsFlag, false, "")
+	distroName := fl.String(distroNameFlag, "", "")
 	// --handoff-child marks the run a root run hands off to (runuser … umbra setup); only that
 	// parent passes it, so it is hidden from -h and the completions.
 	handoffChild := fl.Bool(hiddenSetupFlag, false, "")
@@ -147,7 +152,7 @@ func runSetup(args []string, stdout, stderr io.Writer, newEng engineFactory) int
 			}
 		}
 		self, _ := executable()
-		rc := runWindowsSetup(windowsSetupFlags{distro: *distro, manifest: *manifestPath, theme: theme,
+		rc := runWindowsSetup(windowsSetupFlags{distro: *distro, name: *distroCustomName, manifest: *manifestPath, theme: theme,
 			resume: *resume, noTerminal: *noTerminal, json: *jsonOut, passwordStdin: *passwordStdin,
 			opts: runtime.Options{ManifestDir: *manifestDir, HomeDir: *homeDir, StateDir: *stateDir,
 				SelfPath: self, AIDir: runtime.FindAIDir(getenv, self)}}, stdout, stderr, newEng)
@@ -179,7 +184,7 @@ func runSetup(args []string, stdout, stderr io.Writer, newEng engineFactory) int
 				v, given := set[name]
 				switch {
 				case !given:
-				case name == "resume" || name == "dry-run":
+				case name == "resume" || name == "dry-run" || name == "from-windows":
 					if v == "true" {
 						argv = append(argv, "--"+name)
 					}
@@ -187,6 +192,14 @@ func runSetup(args []string, stdout, stderr io.Writer, newEng engineFactory) int
 					argv = append(argv, "--theme", string(theme))
 				default:
 					argv = append(argv, "--"+name, v)
+				}
+			}
+			if _, given := set[fromWindowsFlag]; !given && getenv("UMBRA_FROM_WINDOWS") == "1" {
+				argv = append(argv, "--"+fromWindowsFlag)
+			}
+			if _, given := set[distroNameFlag]; !given {
+				if dn := strings.TrimSpace(getenv("UMBRA_DISTRO_NAME")); dn != "" {
+					argv = append(argv, "--"+distroNameFlag, dn)
 				}
 			}
 			rc, err := execProgram(tui, argv)
@@ -197,6 +210,9 @@ func runSetup(args []string, stdout, stderr io.Writer, newEng engineFactory) int
 			return rc
 		}
 	}
+	// Suppress unused when running unattended without TUI.
+	_, _ = *fromWindows, *distroName
+
 	var secrets umbra.SetupSecrets
 	switch {
 	case *passwordStdin && *secretsStdin:

@@ -98,7 +98,9 @@ func (m Model) viewMode(b *strings.Builder, st palette.Styles) {
 	b.WriteString(st.Title.Render(m.tr.ModeTitle) + "\n\n")
 	m.writeOption(b, st, m.modeIdx == 0, m.tr.PersonalLabel, m.tr.PersonalDesc)
 	m.writeOption(b, st, m.modeIdx == 1, m.tr.WorkLabel, m.tr.WorkDesc)
-	b.WriteString("\n" + st.Muted.Render(m.tr.HelpNav))
+	if m.width < 60 || m.height < 16 {
+		b.WriteString("\n" + st.Muted.Render(m.tr.HelpNav))
+	}
 }
 
 // ---- Shell ----
@@ -121,7 +123,9 @@ func (m Model) viewShell(b *strings.Builder, st palette.Styles) {
 	for i, s := range m.shells() {
 		m.writeOption(b, st, i == m.cur, string(s), "")
 	}
-	b.WriteString("\n" + st.Muted.Render(m.tr.HelpNav))
+	if m.width < 60 || m.height < 16 {
+		b.WriteString("\n" + st.Muted.Render(m.tr.HelpNav))
+	}
 }
 
 // ---- Profile ----
@@ -156,7 +160,9 @@ func (m Model) viewProfile(b *strings.Builder, st palette.Styles) {
 	for i, p := range m.profiles() {
 		m.writeOption(b, st, i == m.cur, string(p), desc[p])
 	}
-	b.WriteString("\n" + st.Muted.Render(m.tr.HelpNav))
+	if m.width < 60 || m.height < 16 {
+		b.WriteString("\n" + st.Muted.Render(m.tr.HelpNav))
+	}
 }
 
 // ---- Tools ----
@@ -199,7 +205,9 @@ func (m Model) viewTools(b *strings.Builder, st palette.Styles) {
 		items = append(items, checkItem{t.ID, t.Description, m.ticks[t.ID]})
 	}
 	m.writeChecks(b, st, items)
-	b.WriteString("\n" + st.Muted.Render(m.tr.HelpTicks))
+	if m.width < 60 || m.height < 16 {
+		b.WriteString("\n" + st.Muted.Render(m.tr.HelpTicks))
+	}
 }
 
 // ---- Theme ----
@@ -222,7 +230,9 @@ func (m Model) viewTheme(b *strings.Builder, st palette.Styles) {
 	m.writeOption(b, st, m.themeIdx == 0, "umbra", m.tr.UmbraDesc)
 	m.writeOption(b, st, m.themeIdx == 1, "void", m.tr.VoidDesc)
 	m.writeOption(b, st, m.themeIdx == 2, "lux", m.tr.LuxDesc)
-	b.WriteString("\n" + st.Muted.Render(m.tr.HelpNav))
+	if m.width < 60 || m.height < 16 {
+		b.WriteString("\n" + st.Muted.Render(m.tr.HelpNav))
+	}
 }
 
 // ---- AI tools ----
@@ -264,7 +274,9 @@ func (m Model) viewAITools(b *strings.Builder, st palette.Styles) {
 		b.WriteString(st.Muted.Render(m.tr.NoAITools) + "\n")
 	}
 	m.writeChecks(b, st, items)
-	b.WriteString("\n" + st.Muted.Render(m.tr.HelpTicks))
+	if m.width < 60 || m.height < 16 {
+		b.WriteString("\n" + st.Muted.Render(m.tr.HelpTicks))
+	}
 }
 
 // hiddenIDs are the catalog ids in a loaded list that the Mode hides from the screen (AI CLIs or
@@ -328,7 +340,9 @@ func (m Model) updateGH(key string) (tea.Model, tea.Cmd) {
 func (m Model) viewGH(b *strings.Builder, st palette.Styles) {
 	b.WriteString(st.Title.Render(m.tr.GHTitle) + "\n\n")
 	m.writeChecks(b, st, []checkItem{{"gh", m.tr.GHDesc, m.ghLogin}})
-	b.WriteString("\n" + st.Muted.Render(m.tr.HelpTicks))
+	if m.width < 60 || m.height < 16 {
+		b.WriteString("\n" + st.Muted.Render(m.tr.HelpTicks))
+	}
 }
 
 // ---- Windows: WSL, Distro, Terminal and the review ----
@@ -376,7 +390,9 @@ func (m Model) updateWSL(key string) (tea.Model, tea.Cmd) {
 func (m Model) viewWSL(b *strings.Builder, st palette.Styles) {
 	b.WriteString(st.Title.Render(m.tr.WSLTitle) + "\n\n")
 	b.WriteString(st.Normal.Render(m.tr.WSLDesc) + "\n")
-	b.WriteString("\n" + st.Muted.Render(m.tr.HelpWSL))
+	if m.width < 60 || m.height < 16 {
+		b.WriteString("\n" + st.Muted.Render(m.tr.HelpWSL))
+	}
 }
 
 func (m Model) updateDistro(key string) (tea.Model, tea.Cmd) {
@@ -406,7 +422,7 @@ func (m Model) distroCard(st palette.Styles, d umbra.DistroOption, selected bool
 		line = st.Selected
 	}
 	body += line.Render(m.distroLine(d))
-	if d.Existing {
+	if d.HasExisting() {
 		body += "\n" + st.OK.Render(m.tr.DistroInstalled)
 	}
 	card := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Padding(0, 1)
@@ -417,7 +433,40 @@ func (m Model) distroCard(st palette.Styles, d umbra.DistroOption, selected bool
 }
 
 func (m Model) viewDistro(b *strings.Builder, st palette.Styles) {
-	b.WriteString(st.Title.Render(m.tr.DistroTitle) + "\n\n")
+	b.WriteString(st.Title.Render(m.tr.DistroTitle) + "\n")
+	if m.width >= 60 && m.height >= 16 {
+		b.WriteString(st.Muted.Render("A WSL Linux distro, or PowerShell 7.") + "\n\n")
+		installedCount := 0
+		for i, d := range m.winState.Distros {
+			if d.HasExisting() {
+				installedCount++
+			}
+			focused := i == m.distroIdx
+			mark := "( )"
+			lead := "  "
+			markSt := st.Muted
+			nameSt := st.Normal
+			if focused {
+				mark = "(●)"
+				lead = "› "
+				markSt = st.Selected
+				nameSt = st.Title
+			}
+			line := st.Selected.Render(lead) + markSt.Render(mark) + st.SurfaceBg.Render(" ") + nameSt.Render(d.Label)
+			if d.HasExisting() {
+				badge := "✓ installed"
+				if m.activeLayout().Size != SizeCompact {
+					badge += " · " + d.Existing[0]
+				}
+				line += st.SurfaceBg.Render("  ") + st.OK.Render(badge)
+			}
+			b.WriteString(line + "\n")
+			b.WriteString(st.SurfaceBg.Render("      ") + st.Muted.Render(m.distroLine(d)) + "\n\n")
+		}
+		b.WriteString(st.Muted.Render(fmt.Sprintf("%d targets · %d installed", len(m.winState.Distros), installedCount)) + "\n")
+		return
+	}
+	b.WriteString("\n")
 	var cards []string
 	width := 0
 	for i, d := range m.winState.Distros {
@@ -425,14 +474,12 @@ func (m Model) viewDistro(b *strings.Builder, st palette.Styles) {
 		cards = append(cards, c)
 		width += lipgloss.Width(c) + 1
 	}
-	// The three cards side by side when they fit (the outer card takes 6 columns); otherwise
-	// the selected card, with the families listed above it.
 	if m.width == 0 || width+6 <= m.width {
 		b.WriteString(lipgloss.JoinHorizontal(lipgloss.Top, intersperse(cards, " ")...) + "\n")
 	} else if m.distroIdx < len(cards) {
 		for i, d := range m.winState.Distros {
 			desc := ""
-			if d.Existing {
+			if d.HasExisting() {
 				desc = m.tr.DistroInstalled
 			}
 			m.writeOption(b, st, i == m.distroIdx, m.distroLine(d), desc)
@@ -468,7 +515,9 @@ func (m Model) updateTerminal(key string) (tea.Model, tea.Cmd) {
 func (m Model) viewTerminal(b *strings.Builder, st palette.Styles) {
 	b.WriteString(st.Title.Render(m.tr.TerminalTitle) + "\n\n")
 	m.writeChecks(b, st, []checkItem{{m.tr.TerminalLabel, m.tr.TerminalDesc, m.winTerminal}})
-	b.WriteString("\n" + st.Muted.Render(m.tr.HelpTicks))
+	if m.width < 60 || m.height < 16 {
+		b.WriteString("\n" + st.Muted.Render(m.tr.HelpTicks))
+	}
 }
 
 // windowsManifest is what WindowsSetup gets: the answers, or none on a resume, where the engine
@@ -477,20 +526,40 @@ func (m Model) windowsManifest() umbra.WindowsManifest {
 	if m.winState.Resuming || m.distroIdx >= len(m.winState.Distros) {
 		return umbra.WindowsManifest{}
 	}
-	return umbra.WindowsManifest{
-		Family:       m.winState.Distros[m.distroIdx].Family,
+	d := m.winState.Distros[m.distroIdx]
+	man := umbra.WindowsManifest{
+		Family:       d.Family,
 		Theme:        themeOptions[m.themeIdx],
 		Terminal:     m.winTerminal,
 		ManifestPath: m.winManifest,
 	}
+	if d.Family != "powershell" && m.winState.SupportsNamedInstall {
+		if d.HasExisting() && m.distroTargetInto {
+			man.DistroMode = "into"
+			man.DistroName = d.Existing[0]
+		} else if strings.TrimSpace(m.distroCustomName) != "" {
+			man.DistroMode = "new"
+			man.DistroName = strings.TrimSpace(m.distroCustomName)
+		}
+	}
+	return man
 }
 
 func (m Model) updateWinReview(key string) (tea.Model, tea.Cmd) {
 	switch key {
+	case "left", "h":
+		m.reviewBtn = max(0, m.reviewBtn-1)
+	case "right", "l":
+		m.reviewBtn = min(2, m.reviewBtn+1)
 	case "esc":
-		return m.back(), nil
+		return m.backWithTrans()
 	case "enter":
-		return m.beginWindows()
+		switch m.reviewBtn {
+		case 2:
+			return m.backWithTrans()
+		default:
+			return m.beginWindows()
+		}
 	}
 	return m, nil
 }
@@ -502,11 +571,67 @@ func (m Model) viewWinReview(b *strings.Builder, st palette.Styles) {
 	if man.Terminal {
 		terminal = m.tr.Yes
 	}
+	if m.width >= 60 && m.height >= 16 {
+		cw := max(30, m.activeLayout().L.CW)
+		section := func(name string) {
+			bar := strings.Repeat("─", max(2, cw-len(name)-2))
+			b.WriteString(st.Selected.Render(name) + st.SurfaceBg.Render("  ") + st.Style("border", "surface", false).Render(bar) + "\n")
+		}
+		section("WINDOWS")
+		wslVal := "already on · no restart"
+		if !m.winState.WSLEnabled {
+			wslVal = "enable WSL · restart required"
+		}
+		distroVal := man.Family
+		if man.DistroMode == "new" && man.DistroName != "" {
+			distroVal = "Create " + man.DistroName
+		} else if man.DistroMode == "into" && man.DistroName != "" {
+			distroVal = "Install into " + man.DistroName
+		}
+		termVal := "skipped"
+		if man.Terminal {
+			termVal = "Nerd Font + Umbra profile"
+		}
+		b.WriteString(st.Muted.Render("WSL       ") + st.Normal.Render(wslVal) + "\n")
+		b.WriteString(st.Muted.Render("Distro    ") + st.Title.Render(distroVal) + "\n")
+		b.WriteString(st.Muted.Render("Theme     ") + st.Normal.Render(string(man.Theme)) + "\n")
+		b.WriteString(st.Muted.Render("Terminal  ") + st.Normal.Render(termVal) + "\n\n")
+		if man.Family != "powershell" {
+			section("LINUX")
+			b.WriteString(st.Muted.Render("Asked inside Linux after handoff: account, mode, shell, profile, tools, AI and GitHub.") + "\n\n")
+			section("HANDOFF")
+			b.WriteString(st.StatusGlyph(palette.StatusOK) + st.SurfaceBg.Render(" ") + st.Normal.Render("same window, same theme") + "\n")
+			b.WriteString(st.StatusGlyph(palette.StatusSkip) + st.SurfaceBg.Render(" ") + st.Muted.Render("no passwords or tokens are carried") + "\n\n")
+		}
+		b.WriteString(st.Muted.Render("Next time") + "\n")
+		b.WriteString(st.InfoStyle.Render(m.nextTimeCommand()) + "\n\n")
+		m.writeReviewButtons(b, st)
+		return
+	}
 	b.WriteString(st.Normal.Render(fmt.Sprintf(m.tr.WinSummary, man.Family, man.Theme, terminal)) + "\n")
 	if !m.winState.WSLEnabled {
 		b.WriteString("\n" + st.Warn.Render(m.tr.WinEnableWSL) + "\n")
 	}
 	b.WriteString("\n" + st.Muted.Render(m.tr.HelpWinReview))
+}
+
+func (m Model) writeReviewButtons(b *strings.Builder, st palette.Styles) {
+	labels := []string{"Install", "Dry run", "Back"}
+	var parts []string
+	for i, lbl := range labels {
+		txt := "[ " + lbl + " ]"
+		if i == m.reviewBtn {
+			if st.Profile == palette.ProfileNone {
+				parts = append(parts, "› "+txt)
+			} else {
+				btn := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color(st.Bg)).Background(lipgloss.Color(st.Accent)).Render(txt)
+				parts = append(parts, st.Selected.Render("› ")+btn)
+			}
+		} else {
+			parts = append(parts, st.Muted.Render("  "+txt))
+		}
+	}
+	b.WriteString(strings.Join(parts, st.SurfaceBg.Render("  ")) + "\n")
 }
 
 // ---- shared drawing ----

@@ -126,6 +126,25 @@ type Strings struct {
 	WinFailed       string
 	WinFont         string
 	WinHints        string
+
+	// Redesign Section 7 keys (en / es).
+	DistroInstalledAs   string
+	DistroTargetTitle   string
+	DistroTargetInto    string
+	DistroTargetIntoDesc string
+	DistroTargetNew     string
+	DistroTargetNewDesc string
+	DistroTargetWarn    string
+	DistroNameTitle     string
+	DistroNameTaken     string
+	DistroNameSuggested string
+	ToolsSummary        string
+	ToolsLockedWork     string
+	HandoffTitle        string
+	HandoffDesc         string
+	HandoffSecrets      string
+	ResumeBanner        string
+	RunSlow             string
 }
 
 // For returns the localized copy table for lang.
@@ -230,6 +249,24 @@ func For(lang Lang) Strings {
 			WinFailed:       "La preparación de Windows falló",
 			WinFont:         "Fuente del terminal: %s",
 			WinHints:        "Umbra no cambió la configuración de Windows Terminal; para ver el esquema y la fuente de Umbra:",
+
+			DistroInstalledAs:    "%s está instalada como %s. Después: instalar en ella o crear una nueva.",
+			DistroTargetTitle:    "%s ya está instalada como %s",
+			DistroTargetInto:     "Instalar en %s",
+			DistroTargetIntoDesc: "Usa la distro que tienes. Umbra la cambia en su sitio.",
+			DistroTargetNew:      "Crear una distro %s nueva",
+			DistroTargetNewDesc:  "Una %s limpia junto a %s. Le pones nombre después.",
+			DistroTargetWarn:     "Umbra no puede deshacer cambios dentro de %s. Haz una copia antes:",
+			DistroNameTitle:      "Ponle nombre a la nueva distro %s",
+			DistroNameTaken:      "%s ya existe. Elige otro nombre, o Esc para instalar en ella.",
+			DistroNameSuggested:  "Sugerido %s · Tab para usarlo",
+			ToolsSummary:         "%d de %d · +%d −%d frente al perfil",
+			ToolsLockedWork:      "Bloqueado en modo work.",
+			HandoffTitle:         "Pasando a Linux",
+			HandoffDesc:          "Windows está listo. Umbra continúa dentro de %s, en esta misma ventana.",
+			HandoffSecrets:       "Contraseñas y tokens: nunca se pasan. Linux los pide una vez.",
+			ResumeBanner:         "Continuado desde la configuración de Windows.",
+			RunSlow:              "%s va lento en esta red (%s hasta ahora). No pasa nada; sigue.",
 		}
 	}
 	return Strings{
@@ -331,5 +368,23 @@ func For(lang Lang) Strings {
 		WinFailed:       "Windows setup failed",
 		WinFont:         "Terminal font: %s",
 		WinHints:        "Umbra did not change your Windows Terminal settings; to see the Umbra scheme and font:",
+
+		DistroInstalledAs:    "%s is installed as %s. Next: install into it, or create a new one.",
+		DistroTargetTitle:    "%s is already installed as %s",
+		DistroTargetInto:     "Install into %s",
+		DistroTargetIntoDesc: "Use the distro you have. Umbra changes it in place.",
+		DistroTargetNew:      "Create a new %s distro",
+		DistroTargetNewDesc:  "A clean %s next to %s. You name it next.",
+		DistroTargetWarn:     "Umbra can't undo changes inside %s. Back up first:",
+		DistroNameTitle:      "Name the new %s distro",
+		DistroNameTaken:      "%s already exists. Pick another name, or esc to install into it.",
+		DistroNameSuggested:  "Suggested %s · tab to use it",
+		ToolsSummary:         "%d of %d · +%d −%d vs default",
+		ToolsLockedWork:      "Locked in work mode.",
+		HandoffTitle:         "Handing off to Linux",
+		HandoffDesc:          "Windows is ready. Umbra continues inside %s, in this same window.",
+		HandoffSecrets:       "Passwords and tokens: never carried. Linux asks for them, once.",
+		ResumeBanner:         "Resumed from Windows setup.",
+		RunSlow:              "%s is slow on this network (%s so far). Nothing is wrong; it keeps going.",
 	}
 }

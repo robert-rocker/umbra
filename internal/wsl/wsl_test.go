@@ -241,3 +241,27 @@ func TestHandoffArgsHaveNoDoubleQuotes(t *testing.T) {
 		}
 	}
 }
+
+func TestInstallNamedSupportsNameAndAllExisting(t *testing.T) {
+	r := &rec{}
+	c := Client{R: r}
+	if err := c.InstallNamed(context.Background(), "archlinux", "umbra-arch"); err != nil {
+		t.Fatal(err)
+	}
+	want := [][]string{{"wsl.exe", "--install", "archlinux", "--name", "umbra-arch", "--no-launch"}}
+	if !reflect.DeepEqual(r.calls, want) {
+		t.Errorf("got %v", r.calls)
+	}
+	r.out = "    --name <DistroName>\n"
+	if !c.SupportsNameFlag(context.Background()) {
+		t.Error("expected SupportsNameFlag true")
+	}
+	r.out = "WSL version: 3.0.5.0\r\nKernel version: 6.6.87\r\n"
+	if got := c.Version(context.Background()); got != "3.0.5.0" {
+		t.Errorf("version = %q, want 3.0.5.0", got)
+	}
+	got := AllExisting("ubuntu", []Installed{{Name: "Ubuntu-24.04"}, {Name: "docker-desktop"}, {Name: "Ubuntu"}})
+	if !reflect.DeepEqual(got, []string{"Ubuntu-24.04", "Ubuntu"}) {
+		t.Errorf("AllExisting = %v", got)
+	}
+}

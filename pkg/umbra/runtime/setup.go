@@ -39,13 +39,25 @@ func (e *engine) Setup(m umbra.SetupManifest, opts umbra.SetupOptions, emit umbr
 	if err := ctx0(opts); err != nil {
 		return umbra.SetupReport{}, err
 	}
-	pr, err := e.prepare(env, rootRun, m, opts, emit)
+	var rl *runLog
+	logEmit := emit
+	if !opts.DryRun {
+		rl = openRunLog(env.StateDir)
+		defer rl.Close()
+		logEmit = func(ev umbra.Event) {
+			rl.WriteEvent(ev)
+			if emit != nil {
+				emit(ev)
+			}
+		}
+	}
+	pr, err := e.prepare(env, rootRun, m, opts, logEmit)
 	if err != nil {
 		return umbra.SetupReport{}, err
 	}
 	m, sel, plan, stored, prev := pr.m, pr.sel, pr.plan, pr.stored, pr.prev
 
-	run := &stageRun{e: e, env: env, plan: plan, opts: umbra.ApplyOptions{DryRun: opts.DryRun}, emit: emit,
+	run := &stageRun{e: e, env: env, plan: plan, opts: umbra.ApplyOptions{DryRun: opts.DryRun}, emit: logEmit,
 		user: m.User, password: opts.Secrets.UserPassword, shell: m.Shell, setup: true, prev: prev,
 		aiTools: aiToolIDs(e.bundle.Tools.Tools, sel.Tools), mdSources: m.AI.MDSources,
 		orchestrator: m.Agents.Orchestrator, jiraToken: opts.Secrets.JiraToken, jiraEmail: opts.Secrets.JiraEmail,
@@ -86,7 +98,7 @@ func (e *engine) Setup(m umbra.SetupManifest, opts umbra.SetupOptions, emit umbr
 	}
 	// Root runs detect and user and hands the rest to the user, unless --until stops at user.
 	handoff := rootRun && !opts.DryRun && (opts.Until == "" || stageRank(opts.Until) > stageRank(umbra.StageUser))
-	runner := stages.Runner{Stages: run.setupStages(), Key: setupKey(sel.Mode, m), Until: opts.Until, Emit: emit}
+	runner := stages.Runner{Stages: run.setupStages(), Key: setupKey(sel.Mode, m), Until: opts.Until, Emit: logEmit}
 	if handoff {
 		runner.Until = umbra.StageUser
 		runner.QuietPastUntil = true // the child and the stages after it report their own
@@ -97,16 +109,19 @@ func (e *engine) Setup(m umbra.SetupManifest, opts umbra.SetupOptions, emit umbr
 	results, runErr := runner.Run(ctx, opts.Resume)
 
 	if handoff && runErr == nil {
-		rep, err := e.handOver(ctx, run, m, opts, sel.Mode, results, run.pending, emit)
+		rep, err := e.handOver(ctx, run, m, opts, sel.Mode, results, run.pending, logEmit)
 		if rep.Mode == "" {
 			rep.Mode = sel.Mode
+		}
+		if rep.LogPath == "" {
+			rep.LogPath = rl.Path()
 		}
 		return rep, err
 	}
 
 	run.markNotOK(results)
 	run.pendUnfetched(results)
-	rep := umbra.SetupReport{Mode: sel.Mode, Manifest: m, Stages: results, OK: runErr == nil, Pending: run.pending, Doctor: run.doctor}
+	rep := umbra.SetupReport{Mode: sel.Mode, Manifest: m, Stages: results, OK: runErr == nil, Pending: run.pending, Doctor: run.doctor, LogPath: rl.Path()}
 	for _, s := range results {
 		if s.Timed {
 			rep.Seconds += s.Seconds

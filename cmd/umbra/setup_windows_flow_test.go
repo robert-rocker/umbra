@@ -120,7 +120,7 @@ func TestWindowsSetupOpensTUIThenHandsOff(t *testing.T) {
 	if r.setupRan {
 		t.Fatal("WindowsSetup ran: the TUI does the Windows phases")
 	}
-	script := "set -e; f=$(mktemp); curl -fsSL '" + installURL + "' -o $f; UMBRA_VERSION='v2.1.0' bash $f setup --theme 'void'"
+	script := "set -e; f=$(mktemp); curl -fsSL '" + installURL + "' -o $f; UMBRA_VERSION='v2.1.0' UMBRA_FROM_WINDOWS='1' UMBRA_DISTRO_NAME='Ubuntu-24.04' bash $f setup --theme 'void'"
 	if len(r.calls) != 1 || r.calls[0].name != "wsl.exe" || !slices.Equal(r.calls[0].args, wsl.HandoffArgs("Ubuntu-24.04", script)) {
 		t.Fatalf("wsl.exe calls = %+v", r.calls)
 	}
@@ -208,7 +208,7 @@ func TestUnattendedHandoffScript(t *testing.T) {
 		t.Fatalf("manifest = %+v, TUI argv = %v", r.manifest, r.tuiArgv)
 	}
 	script := "set -e; f=$(mktemp); curl -fsSL '" + installURL + "' -o $f; " +
-		"UMBRA_REPO='me/fork' UMBRA_RELEASE_URL='file:///mnt/c/dist' UMBRA_VERSION='v2.1.0' bash $f setup --theme 'lux'"
+		"UMBRA_REPO='me/fork' UMBRA_RELEASE_URL='file:///mnt/c/dist' UMBRA_VERSION='v2.1.0' UMBRA_FROM_WINDOWS='1' UMBRA_DISTRO_NAME='FedoraLinux-42' bash $f setup --theme 'lux'"
 	if len(r.calls) != 1 || !slices.Equal(r.calls[0].args, wsl.HandoffArgs("FedoraLinux-42", script)) {
 		t.Fatalf("wsl.exe calls = %+v\nwant script %s", r.calls, script)
 	}
@@ -219,7 +219,7 @@ func TestUnattendedHandoffScript(t *testing.T) {
 	r.eng.report = umbra.WindowsReport{Distro: "Ubuntu-24.04"}
 	if rc := run([]string{"setup", "--distro", "ubuntu"}, &out, &errBuf, r.factory()); rc != 0 || r.tuiArgv != nil ||
 		r.manifest != (umbra.WindowsManifest{Family: "ubuntu", Theme: umbra.ThemeUmbra, Terminal: true}) ||
-		!strings.HasSuffix(r.calls[0].args[len(r.calls[0].args)-1], " bash $f setup --theme 'umbra'") {
+		!strings.HasSuffix(r.calls[0].args[len(r.calls[0].args)-1], " UMBRA_FROM_WINDOWS='1' UMBRA_DISTRO_NAME='Ubuntu-24.04' bash $f setup --theme 'umbra'") {
 		t.Fatalf("rc=%d manifest=%+v calls=%v", rc, r.manifest, r.calls)
 	}
 
@@ -279,7 +279,7 @@ func TestManifestCopiedBeforeHandoff(t *testing.T) {
 	if !slices.Equal(r.calls[0].args, wsl.HandoffArgs("Ubuntu-24.04", "cat > /root/umbra-manifest.json")) || r.calls[0].stdin != body {
 		t.Fatalf("the copy = %+v", r.calls[0])
 	}
-	script := "set -e; f=$(mktemp); curl -fsSL '" + installURL + "' -o $f; UMBRA_VERSION='v2.1.0' bash $f setup --theme 'umbra' --manifest /root/umbra-manifest.json"
+	script := "set -e; f=$(mktemp); curl -fsSL '" + installURL + "' -o $f; UMBRA_VERSION='v2.1.0' UMBRA_FROM_WINDOWS='1' UMBRA_DISTRO_NAME='Ubuntu-24.04' bash $f setup --theme 'umbra' --manifest /root/umbra-manifest.json"
 	if !slices.Equal(r.calls[1].args, wsl.HandoffArgs("Ubuntu-24.04", script)) {
 		t.Fatalf("the handoff = %+v", r.calls[1])
 	}
@@ -341,7 +341,7 @@ func TestDevBuildOmitsVersion(t *testing.T) {
 		if rc := run([]string{"setup", "--distro", "ubuntu"}, &out, &errBuf, r.factory()); rc != 0 {
 			t.Fatalf("%s: rc=%d stderr=%s", v, rc, errBuf.String())
 		}
-		script := "set -e; f=$(mktemp); curl -fsSL '" + installURL + "' -o $f; bash $f setup --theme 'umbra'"
+		script := "set -e; f=$(mktemp); curl -fsSL '" + installURL + "' -o $f; UMBRA_FROM_WINDOWS='1' UMBRA_DISTRO_NAME='Ubuntu-24.04' bash $f setup --theme 'umbra'"
 		if len(r.calls) != 1 || !slices.Equal(r.calls[0].args, wsl.HandoffArgs("Ubuntu-24.04", script)) {
 			t.Fatalf("%s: wsl.exe calls = %+v", v, r.calls)
 		}

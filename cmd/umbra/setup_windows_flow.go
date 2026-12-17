@@ -57,13 +57,13 @@ var windowsFamilies = []string{"ubuntu", "fedora", "arch", "powershell"}
 
 // windowsOnlySetupFlags are refused off Windows; linuxOnlySetupFlags are refused on Windows.
 var (
-	windowsOnlySetupFlags = []string{"distro", "no-terminal", pauseOnExitFlag}
-	linuxOnlySetupFlags   = []string{"dry-run", "until", "mode", "events", "secrets-stdin", hiddenSetupFlag}
+	windowsOnlySetupFlags = []string{"distro", "name", "no-terminal", pauseOnExitFlag}
+	linuxOnlySetupFlags   = []string{"dry-run", "until", "mode", "events", "secrets-stdin", "from-windows", "distro-name", hiddenSetupFlag}
 )
 
 // windowsSetupFlags are the `umbra setup` flags the Windows flow reads.
 type windowsSetupFlags struct {
-	distro, manifest                        string
+	distro, name, manifest                  string
 	theme                                   umbra.ThemeVariant
 	resume, noTerminal, json, passwordStdin bool
 	opts                                    runtime.Options
@@ -222,6 +222,10 @@ func runWindowsSetup(f windowsSetupFlags, stdout, stderr io.Writer, newEng engin
 			theme = umbra.ThemeUmbra
 		}
 		m := umbra.WindowsManifest{Family: f.distro, Theme: theme, Terminal: !f.noTerminal, ManifestPath: manifestPath}
+		if f.name != "" {
+			m.DistroName = f.name
+			m.DistroMode = "new"
+		}
 		var emit umbra.EventHandler
 		if !f.json {
 			emit = func(ev umbra.Event) {
@@ -284,7 +288,7 @@ func runWindowsSetup(f windowsSetupFlags, stdout, stderr io.Writer, newEng engin
 		}
 	}
 
-	script, err := handoffScript(assigns, theme, manifest != nil, passwordStdin)
+	script, err := handoffScript(assigns, theme, distro, manifest != nil, passwordStdin)
 	if err != nil {
 		fmt.Fprintf(stderr, "umbra setup: %v\n", err)
 		return 2
@@ -349,14 +353,23 @@ func handoffAssignments() ([]string, error) {
 // handoffScript is the POSIX sh the distro runs as root: fetch install.sh, then run it with
 // bash (it is a bash script: pipefail) and `setup`. Every value sits in single quotes and
 // holds no quote; the script has no double quote.
-func handoffScript(assigns []string, theme umbra.ThemeVariant, manifest, passwordStdin bool) (string, error) {
+func handoffScript(assigns []string, theme umbra.ThemeVariant, distroName string, manifest, passwordStdin bool) (string, error) {
 	if err := shellQuotable("the theme", string(theme)); err != nil {
 		return "", err
+	}
+	if distroName != "" {
+		if err := shellQuotable("the distro name", distroName); err != nil {
+			return "", err
+		}
 	}
 	var b strings.Builder
 	b.WriteString("set -e; f=$(mktemp); curl -fsSL '" + installScriptURL + "' -o $f; ")
 	for _, a := range assigns {
 		b.WriteString(a + " ")
+	}
+	b.WriteString("UMBRA_FROM_WINDOWS='1' ")
+	if distroName != "" {
+		b.WriteString("UMBRA_DISTRO_NAME='" + distroName + "' ")
 	}
 	b.WriteString("bash $f setup --theme '" + string(theme) + "'")
 	if manifest {

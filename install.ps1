@@ -3,7 +3,14 @@
 # passing Windows 11 Smart App Control using only Microsoft-signed pwsh, winget, and wsl.exe.
 # Never modifies ExecutionPolicy and never calls `exit` (safe for `irm | iex`).
 #
-# Environment overrides (optional, for unattended / CI / local testing):
+# CLI parameters (for local execution: .\install.ps1 -Distro arch -Name umbra-arch -Theme umbra):
+#   -Distro <ubuntu|fedora|arch|powershell>     skip interactive picker
+#   -Name <distro-name>                         custom WSL distro name (requires WSL 2.4.4+)
+#   -Theme <umbra|void|lux>                     theme variant (default: umbra)
+#   -NoTerminal                                 skip Windows Terminal fragment + Nerd Font
+#   -DryRun                                     print planned actions without modifying the machine
+#
+# Environment overrides (optional, for `irm | iex` unattended / CI / local testing):
 #   UMBRA_TARGET=powershell|arch|ubuntu|fedora  skip interactive picker
 #   UMBRA_THEME=umbra|void|lux                  theme variant (default: umbra)
 #   UMBRA_DISTRO=<name>                         WSL distro name to reuse or create
@@ -13,53 +20,103 @@
 #   UMBRA_RELEASE_URL=<url-or-path>             override Linux release base URL for WSL install.sh
 #   UMBRA_NO_TERMINAL=1                         skip Windows Terminal fragment + Nerd Font
 #   UMBRA_DRY_RUN=1                             print planned actions without modifying the machine
+#   UMBRA_NO_MOTION=1                           disable animations (also respected via NO_COLOR)
+param(
+    [string]$Distro = "",
+    [string]$Name = "",
+    [string]$Theme = "",
+    [switch]$NoTerminal,
+    [switch]$DryRun
+)
+
 $ErrorActionPreference = "Stop"
 
 function Invoke-UmbraWindowsInstaller {
-    param([string[]]$ForwardArgs = @())
+    param(
+        [string]$ParamDistro = "",
+        [string]$ParamName = "",
+        [string]$ParamTheme = "",
+        [bool]$ParamNoTerminal = $false,
+        [bool]$ParamDryRun = $false
+    )
 
     $Repo = if ($env:UMBRA_REPO) { $env:UMBRA_REPO } else { "robert-rocker/umbra" }
-    $DryRun = ($env:UMBRA_DRY_RUN -eq "1")
-    $NoTerminal = ($env:UMBRA_NO_TERMINAL -eq "1")
+    $VersionTag = if ($env:UMBRA_VERSION) { $env:UMBRA_VERSION } else { "v3.0.0" }
+    $DryRunMode = $ParamDryRun -or ($env:UMBRA_DRY_RUN -eq "1")
+    $NoTerminalMode = $ParamNoTerminal -or ($env:UMBRA_NO_TERMINAL -eq "1")
+    $NoMotion = ($env:UMBRA_NO_MOTION -eq "1") -or [bool]$env:NO_COLOR
+    $NoColor = [bool]$env:NO_COLOR
     $ESC = [char]27
     $BEL = [char]7
 
-    # Box-drawing & block glyphs via ASCII codepoints (keeps file 100% 7-bit ASCII, zero BOM).
+    # Box-drawing, rail, status & block glyphs via ASCII codepoints (keeps file 100% 7-bit ASCII, zero BOM).
     $H_TL = [char]0x250F; $H_TR = [char]0x2513; $H_BL = [char]0x2517; $H_BR = [char]0x251B
     $H_HZ = [char]0x2501; $H_VT = [char]0x2503
     $L_TL = [char]0x250C; $L_TR = [char]0x2510; $L_BL = [char]0x2514; $L_BR = [char]0x2518
     $L_HZ = [char]0x2500; $L_VT = [char]0x2502
-    $C_DIA = [char]0x25C6; $C_DOT = [char]0x00B7; $C_BLK = [char]0x2588
+    $R_TL = [char]0x256D; $R_TR = [char]0x256E; $R_BL = [char]0x2570; $R_BR = [char]0x256F
+    $G_WM1 = [char]0x25E2; $G_WM2 = [char]0x25E4
+    $G_DONE = [char]0x25A0; $G_CUR = [char]0x25C6; $G_NEXT = [char]0x25C7
+    $G_OK = [char]0x2713; $G_ERR = [char]0x2715; $G_SKIP = [char]0x2013; $G_RUN = [char]0x25D0; $G_PEND = [char]0x25CB
+    $G_RAD = [char]0x25CF; $G_ARR = [char]0x203A; $G_DN = [char]0x25BC; $G_DOT = [char]0x00B7; $G_BLK = [char]0x2588
+    $G_TRK = [char]0x2591; $G_OPEN = [char]0x25BE; $G_FOLD = [char]0x25B8; $G_TEE = [char]0x251C; $G_ELB = [char]0x2514
+    $G_MIN = [char]0x2212
     $B_F = [string][char]0x2588; $B_D = [string][char]0x2584; $B_U = [string][char]0x2580
     $S_V = [string][char]0x2551; $S_H = [string][char]0x2550; $S_TR = [string][char]0x2557
     $S_TL = [string][char]0x2554; $S_BL = [string][char]0x255A; $S_BR = [string][char]0x255D
+    $SPIN = @([char]0x280B,[char]0x2819,[char]0x2839,[char]0x2838,[char]0x283C,[char]0x2834,[char]0x2826,[char]0x2827,[char]0x2807,[char]0x280F)
 
     # Umbra design tokens (brand/tokens/umbra.json)
     $Palettes = @{
         umbra = @{
-            Name = "Umbra"; Bg = "#0E0B1A"; Surf = "#0E0B1A"; Border = "#241E3D"
-            BgRGB = "14;11;26"; SurfRGB = "14;11;26"; SelRGB = "36;30;61"; BrdRGB = "143;115;255"
+            Name = "Umbra"; Bg = "#0E0B1A"; Surf = "#171329"; Border = "#241E3D"
+            BgRGB = "14;11;26"; SurfRGB = "23;19;41"; SelRGB = "36;30;61"; BrdRGB = "36;30;61"
             FgRGB = "232;228;247"; MutedRGB = "138;132;168"
             AccRGB = "143;115;255"; Acc2RGB = "255;79;174"; InfoRGB = "43;228;255"
-            WarnRGB = "255;200;87"; OkRGB = "61;245;160"
+            WarnRGB = "255;200;87"; OkRGB = "61;245;160"; ErrRGB = "255;92;122"; LinkRGB = "108;155;255"
             C0 = @(143, 115, 255); C1 = @(255, 79, 174); C2 = @(255, 200, 87)
+            T0 = @(43, 228, 255); T1 = @(108, 155, 255); T2 = @(143, 115, 255); BrdArr = @(36, 30, 61)
         }
         void = @{
-            Name = "Umbra Void"; Bg = "#07060D"; Surf = "#07060D"; Border = "#241E3D"
-            BgRGB = "7;6;13"; SurfRGB = "7;6;13"; SelRGB = "36;30;61"; BrdRGB = "143;115;255"
+            Name = "Umbra Void"; Bg = "#07060D"; Surf = "#0E0B1A"; Border = "#241E3D"
+            BgRGB = "7;6;13"; SurfRGB = "14;11;26"; SelRGB = "36;30;61"; BrdRGB = "36;30;61"
             FgRGB = "232;228;247"; MutedRGB = "138;132;168"
             AccRGB = "143;115;255"; Acc2RGB = "255;79;174"; InfoRGB = "43;228;255"
-            WarnRGB = "255;200;87"; OkRGB = "61;245;160"
+            WarnRGB = "255;200;87"; OkRGB = "61;245;160"; ErrRGB = "255;92;122"; LinkRGB = "108;155;255"
             C0 = @(143, 115, 255); C1 = @(255, 79, 174); C2 = @(255, 200, 87)
+            T0 = @(43, 228, 255); T1 = @(108, 155, 255); T2 = @(143, 115, 255); BrdArr = @(36, 30, 61)
         }
         lux = @{
-            Name = "Umbra Lux"; Bg = "#F7F5FE"; Surf = "#F7F5FE"; Border = "#D2CDE4"
-            BgRGB = "247;245;254"; SurfRGB = "247;245;254"; SelRGB = "210;205;228"; BrdRGB = "112;80;217"
+            Name = "Umbra Lux"; Bg = "#F7F5FE"; Surf = "#EAE7F8"; Border = "#D2CDE4"
+            BgRGB = "247;245;254"; SurfRGB = "234;231;248"; SelRGB = "210;205;228"; BrdRGB = "210;205;228"
             FgRGB = "23;19;41"; MutedRGB = "106;100;134"
             AccRGB = "112;80;217"; Acc2RGB = "201;0;128"; InfoRGB = "2;115;130"
-            WarnRGB = "136;99;5"; OkRGB = "6;120;73"
+            WarnRGB = "136;99;5"; OkRGB = "6;120;73"; ErrRGB = "199;33;77"; LinkRGB = "58;101;195"
             C0 = @(112, 80, 217); C1 = @(201, 0, 128); C2 = @(136, 99, 5)
+            T0 = @(2, 115, 130); T1 = @(58, 101, 195); T2 = @(112, 80, 217); BrdArr = @(210, 205, 228)
         }
+    }
+
+    # Per-run non-secret log file (%LOCALAPPDATA%\umbra\setup-<UTC>.log).
+    $script:RunLogPath = ""
+    function Initialize-RunLog {
+        if ($DryRunMode) { return }
+        if (-not $env:LOCALAPPDATA) { return }
+        $dir = Join-Path $env:LOCALAPPDATA "umbra"
+        if (-not (Test-Path -LiteralPath $dir)) {
+            New-Item -ItemType Directory -Path $dir -Force | Out-Null
+        }
+        $ts = [DateTime]::UtcNow.ToString("yyyyMMddTHHmmZ")
+        $script:RunLogPath = Join-Path $dir ("setup-" + $ts + ".log")
+    }
+
+    function Write-RunLog([string]$Phase, [string]$Status, [string]$Message) {
+        if (-not $script:RunLogPath) { return }
+        $ts = [DateTime]::UtcNow.ToString("HH:mm:ss")
+        $line = "$ts [$Phase] $Status $Message`n"
+        try {
+            [System.IO.File]::AppendAllText($script:RunLogPath, $line, [System.Text.UTF8Encoding]::new($false))
+        } catch {}
     }
 
     function Write-Utf8NoBom([string]$Path, [string]$Text) {
@@ -110,8 +167,36 @@ function Invoke-UmbraWindowsInstaller {
         }
     }
 
+    function Get-WslCapabilities {
+        $caps = @{ Version = ""; SupportsName = $false }
+        $wslCmd = Get-Command wsl.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        if (-not $wslCmd) { return $caps }
+        try {
+            $prevEnc = [Console]::OutputEncoding
+            [Console]::OutputEncoding = [System.Text.Encoding]::Unicode
+            $vRaw = & $wslCmd.Source --version 2>$null
+            $hRaw = & $wslCmd.Source --help 2>$null
+            [Console]::OutputEncoding = $prevEnc
+            foreach ($line in $vRaw) {
+                $clean = ($line -replace "`0", "").Trim()
+                if ($clean -match 'WSL[^:]*:\s*([0-9]+\.[0-9]+(?:\.[0-9]+)*)') {
+                    $caps.Version = $Matches[1]
+                    break
+                }
+            }
+            foreach ($line in $hRaw) {
+                $clean = ($line -replace "`0", "")
+                if ($clean -match '--name\b') {
+                    $caps.SupportsName = $true
+                    break
+                }
+            }
+        } catch {}
+        return $caps
+    }
+
     function Resolve-OnlineWslDistro([string]$Family) {
-        $fallback = @{ arch = "archlinux"; ubuntu = "Ubuntu-24.04"; fedora = "FedoraLinux-44" }
+        $fallback = @{ arch = "archlinux"; ubuntu = "Ubuntu-24.04"; fedora = "FedoraLinux-45" }
         $wslCmd = Get-Command wsl.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
         if (-not $wslCmd) { return $fallback[$Family] }
         try {
@@ -151,13 +236,136 @@ function Invoke-UmbraWindowsInstaller {
         return $fallback[$Family]
     }
 
-    function Find-ExistingDistro([string]$Family, [string[]]$Installed) {
+    function Find-ExistingDistros([string]$Family, [string[]]$Installed) {
+        $found = @()
         foreach ($d in $Installed) {
-            if ($Family -eq "arch" -and $d -match 'arch') { return $d }
-            if ($Family -eq "ubuntu" -and $d -match 'ubuntu') { return $d }
-            if ($Family -eq "fedora" -and $d -match 'fedora') { return $d }
+            if ($Family -eq "arch" -and $d -imatch 'arch') { $found += $d }
+            elseif ($Family -eq "ubuntu" -and $d -imatch 'ubuntu') { $found += $d }
+            elseif ($Family -eq "fedora" -and $d -imatch 'fedora') { $found += $d }
         }
-        return $null
+        return ,$found
+    }
+
+    function Get-UmbraPowerShellStatus {
+        $installed = $false
+        $verLabel = "pwsh 7"
+        $pwshCmd = Get-Command pwsh.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($pwshCmd) {
+            try {
+                $pv = (Get-Item -LiteralPath $pwshCmd.Source -ErrorAction SilentlyContinue).VersionInfo.ProductVersion
+                if ($pv -match '^(\d+\.\d+)') { $verLabel = "pwsh " + $Matches[1] }
+            } catch {}
+        }
+        $docsDirs = @()
+        try { $docsDirs += [Environment]::GetFolderPath("MyDocuments") } catch {}
+        if ($env:USERPROFILE) { $docsDirs += (Join-Path $env:USERPROFILE "Documents") }
+        foreach ($dd in ($docsDirs | Where-Object { $_ } | Select-Object -Unique)) {
+            $prof = Join-Path $dd "PowerShell\Microsoft.PowerShell_profile.ps1"
+            if (Test-Path -LiteralPath $prof) {
+                try {
+                    $it = Get-Item -LiteralPath $prof -Force -ErrorAction SilentlyContinue
+                    if ($it.LinkType -and ($it.Target -join " ") -imatch 'umbra|config\\powershell') {
+                        $installed = $true; break
+                    }
+                    $raw = Get-Content -LiteralPath $prof -Raw -ErrorAction SilentlyContinue
+                    if ($raw -and $raw -imatch 'umbra|config\\powershell\\Microsoft\.PowerShell_profile\.ps1') {
+                        $installed = $true; break
+                    }
+                } catch {}
+            }
+        }
+        if (-not $installed -and $env:LOCALAPPDATA) {
+            $frag = Join-Path $env:LOCALAPPDATA "Microsoft\Windows Terminal\Fragments\Umbra\umbra-powershell.json"
+            if (Test-Path -LiteralPath $frag) { $installed = $true }
+        }
+        return @{ Installed = $installed; Label = $verLabel }
+    }
+
+    function Get-PowerShellToolCatalog {
+        $items = @(
+            @{ Id = "starship";            Cat = "prompt-shell"; Cmd = "starship"; Src = "winget";    Default = $true;  Desc = "Cross-shell Rust prompt; replaces Oh My Posh + posh-git" }
+            @{ Id = "zoxide";              Cat = "prompt-shell"; Cmd = "zoxide";   Src = "winget";    Default = $true;  Desc = "Cross-shell frecency directory jumper" }
+            @{ Id = "fzf";                 Cat = "prompt-shell"; Cmd = "fzf";      Src = "winget";    Default = $true;  Desc = "Cross-shell fuzzy finder (Ctrl+R / Ctrl+T / Alt+C)" }
+            @{ Id = "eza";                 Cat = "prompt-shell"; Cmd = "eza";      Src = "winget";    Default = $true;  Desc = "Modern ls with --icons and --git" }
+            @{ Id = "bat";                 Cat = "prompt-shell"; Cmd = "bat";      Src = "winget";    Default = $true;  Desc = "Syntax-highlighted file viewer with Umbra.tmTheme" }
+            @{ Id = "ripgrep";             Cat = "prompt-shell"; Cmd = "rg";       Src = "winget";    Default = $true;  Desc = "Fast recursive text search" }
+            @{ Id = "fd";                  Cat = "prompt-shell"; Cmd = "fd";       Src = "winget";    Default = $true;  Desc = "Fast file/dir finder; fzf backend" }
+            @{ Id = "carapace";            Cat = "prompt-shell"; Cmd = "carapace"; Src = "winget";    Default = $true;  Desc = "Single Go binary providing completions for 500+ CLIs" }
+            @{ Id = "CompletionPredictor"; Cat = "prompt-shell"; Cmd = "";         Src = "PSGallery"; Default = $true;  Desc = "PSReadLine plugin predictor for ListView" }
+            @{ Id = "PSFzf";               Cat = "prompt-shell"; Cmd = "";         Src = "PSGallery"; Default = $true;  Desc = "PSReadLine fzf integration (lazy-loaded)" }
+            @{ Id = "git";                 Cat = "dev";          Cmd = "git";      Src = "winget";    Default = $true;  Desc = "Version control (core)" }
+            @{ Id = "delta";               Cat = "dev";          Cmd = "delta";    Src = "winget";    Default = $true;  Desc = "Syntax-highlighted Git diff pager" }
+            @{ Id = "gh";                  Cat = "dev";          Cmd = "gh";       Src = "winget";    Default = $true;  Desc = "GitHub CLI" }
+            @{ Id = "lazygit";             Cat = "dev";          Cmd = "lazygit";  Src = "winget";    Default = $true;  Desc = "Terminal UI for Git" }
+            @{ Id = "mise";                Cat = "dev";          Cmd = "mise";     Src = "winget";    Default = $true;  Desc = "Cross-OS runtime version manager (node, pnpm, rust, uv)" }
+            @{ Id = "jq";                  Cat = "utilities";    Cmd = "jq";       Src = "winget";    Default = $true;  Desc = "JSON CLI processor" }
+            @{ Id = "tealdeer";            Cat = "utilities";    Cmd = "tldr";     Src = "winget";    Default = $true;  Desc = "Fast offline tldr cheat sheets" }
+            @{ Id = "btop";                Cat = "utilities";    Cmd = "btop4win"; Src = "winget";    Default = $true;  Desc = "Terminal resource monitor" }
+            @{ Id = "dust";                Cat = "utilities";    Cmd = "dust";     Src = "winget";    Default = $true;  Desc = "Visual disk usage analyzer" }
+        )
+        foreach ($it in $items) {
+            $pres = $false
+            if ($it.Cmd) {
+                $pres = [bool](Get-Command $it.Cmd -CommandType Application -ErrorAction SilentlyContinue)
+            } else {
+                $pres = [bool](Get-Module -ListAvailable -Name $it.Id -ErrorAction SilentlyContinue | Select-Object -First 1)
+            }
+            $it.Present = $pres
+        }
+        return ,$items
+    }
+
+    function Build-PsTreeRows([array]$Catalog, [hashtable]$Ticks, [hashtable]$OpenCats, [string]$Filter) {
+        $cats = @("prompt-shell", "dev", "utilities")
+        $needle = $Filter.Trim().ToLowerInvariant()
+        $rows = [System.Collections.Generic.List[hashtable]]::new()
+        foreach ($c in $cats) {
+            $all = @($Catalog | Where-Object { $_.Cat -eq $c })
+            $onCnt = @($all | Where-Object { $Ticks[$_.Id] }).Count
+            $matched = @($all | Where-Object {
+                (-not $needle) -or
+                ($_.Id.ToLowerInvariant().Contains($needle)) -or
+                ($_.Desc.ToLowerInvariant().Contains($needle)) -or
+                ($_.Cat.ToLowerInvariant().Contains($needle))
+            })
+            if ($matched.Count -eq 0) { continue }
+            $isOpen = [bool]$needle -or [bool]$OpenCats[$c]
+            $rows.Add(@{ IsCat = $true; Cat = $c; Open = $isOpen; OnCnt = $onCnt; Total = $all.Count })
+            if (-not $isOpen) { continue }
+            for ($i = 0; $i -lt $matched.Count; $i++) {
+                $rows.Add(@{ IsCat = $false; Cat = $c; Tool = $matched[$i]; Last = ($i -eq ($matched.Count - 1)) })
+            }
+        }
+        return ,$rows.ToArray()
+    }
+
+    function Test-DistroNameRules([string]$Candidate, [string[]]$Installed) {
+        $trim = $Candidate.Trim()
+        $charsOk = ($trim.Length -gt 0 -and $trim.Length -le 64 -and ($trim -match '^[A-Za-z0-9._-]+$'))
+        $startOk = ($trim.Length -gt 0 -and ($trim -match '^[A-Za-z0-9]'))
+        $taken = $false
+        foreach ($ex in $Installed) {
+            if ($ex -ieq $trim) { $taken = $true; break }
+        }
+        $uniqueOk = ($trim.Length -gt 0 -and -not $taken)
+        return @{
+            Valid    = ($charsOk -and $startOk -and $uniqueOk)
+            CharsOk  = $charsOk
+            StartOk  = $startOk
+            UniqueOk = $uniqueOk
+            Taken    = $taken
+        }
+    }
+
+    function Get-SuggestedDistroName([string]$Family, [string[]]$Installed) {
+        $base = "umbra-" + $Family.ToLowerInvariant()
+        $r = Test-DistroNameRules $base $Installed
+        if (-not $r.Taken) { return $base }
+        for ($i = 2; $i -le 99; $i++) {
+            $cand = "$base-$i"
+            if (-not (Test-DistroNameRules $cand $Installed).Taken) { return $cand }
+        }
+        return "$base-new"
     }
 
     function ConvertTo-WslReleaseUrl([string]$Val) {
@@ -175,17 +383,32 @@ function Invoke-UmbraWindowsInstaller {
         return $s
     }
 
-    function Get-CoronaRgb([hashtable]$Pal, [double]$T) {
+    function Get-CyclicRgb([array]$S0, [array]$S1, [array]$S2, [double]$T) {
         $u = $T - [Math]::Floor($T)
-        if ($u -gt 0.5) { $u = (1.0 - $u) * 2.0 } else { $u = $u * 2.0 }
-        if ($u -le 0.5) {
-            $k = $u * 2.0; $a = $Pal.C0; $b = $Pal.C1
-        } else {
-            $k = ($u - 0.5) * 2.0; $a = $Pal.C1; $b = $Pal.C2
-        }
-        $r = [int]($a[0] + ($b[0] - $a[0]) * $k)
-        $g = [int]($a[1] + ($b[1] - $a[1]) * $k)
-        $bl = [int]($a[2] + ($b[2] - $a[2]) * $k)
+        if ($u -lt 0) { $u += 1.0 }
+        $seg = $u * 3.0
+        $idx = [int][Math]::Floor($seg) % 3
+        $f = $seg - [Math]::Floor($seg)
+        $stops = @($S0, $S1, $S2)
+        $a = $stops[$idx]
+        $b = $stops[($idx + 1) % 3]
+        $r = [int][Math]::Round($a[0] + ($b[0] - $a[0]) * $f)
+        $g = [int][Math]::Round($a[1] + ($b[1] - $a[1]) * $f)
+        $bl = [int][Math]::Round($a[2] + ($b[2] - $a[2]) * $f)
+        return @($r, $g, $bl)
+    }
+
+    function Get-CoronaRgb([hashtable]$Pal, [double]$T) {
+        $c = Get-CyclicRgb $Pal.C0 $Pal.C1 $Pal.C2 $T
+        return "$($c[0]);$($c[1]);$($c[2])"
+    }
+
+    function Get-TideRgb([hashtable]$Pal, [double]$T) {
+        $c = Get-CyclicRgb $Pal.T0 $Pal.T1 $Pal.T2 $T
+        $b = $Pal.BrdArr
+        $r = [int][Math]::Round($c[0] + ($b[0] - $c[0]) * 0.4)
+        $g = [int][Math]::Round($c[1] + ($b[1] - $c[1]) * 0.4)
+        $bl = [int][Math]::Round($c[2] + ($b[2] - $c[2]) * 0.4)
         return "$r;$g;$bl"
     }
 
@@ -213,7 +436,90 @@ function Invoke-UmbraWindowsInstaller {
         return ,$lines.ToArray()
     }
 
-    function Get-UmbraWordmarkLines([bool]$IncludeEclipse) {
+    # Exact canonical breakpoint splits: {80: 46/31, 100: 54/43, 120: 68/49}.
+    # Single breathing header: Row 1 is always clean bg under Windows Terminal tabs.
+    function Get-Layout([int]$W, [int]$H) {
+        $cls = "compact"; $lw = 46; $rw = 31
+        if ($W -ge 120) {
+            $cls = "wide"; $lw = 68; $rw = 49
+            if ($W -gt 120) {
+                $extra = $W - 120
+                $addL = [int][Math]::Floor($extra * 58 / 100)
+                $lw += $addL
+                $rw += ($extra - $addL)
+            }
+        } elseif ($W -ge 100) {
+            $cls = "standard"; $lw = 54; $rw = 43
+        } elseif ($W -lt 80) {
+            $usable = [Math]::Max(24, $W - 3)
+            $lw = [int][Math]::Floor($usable * 58 / 100)
+            $rw = $usable - $lw
+        }
+        $tallHeader = ($H -ge 28)
+        $panelY = if ($tallHeader) { 6 } else { 4 } # 1-based ANSI row
+        $panelH = [Math]::Max(8, $H - ($panelY - 1) - 3)
+        return @{
+            Size = $cls; W = $W; H = $H
+            TallHeader = $tallHeader; PanelY = $panelY
+            LW = $lw; RW = $rw; PanelH = $panelH
+            SlotY = [Math]::Max(5, $H - 2)
+            FooterY = $H
+        }
+    }
+
+    function Format-Chip([hashtable]$Pal, [string]$Level) {
+        $map = @{
+            ok    = @{ G = $G_OK;   W = "DONE";   RGB = $Pal.OkRGB }
+            info  = @{ G = "i";     W = "NOTE";   RGB = $Pal.InfoRGB }
+            warn  = @{ G = "!";     W = "CHECK";  RGB = $Pal.WarnRGB }
+            error = @{ G = $G_ERR;  W = "FAILED"; RGB = $Pal.ErrRGB }
+        }
+        $m = $map[$Level]
+        if ($NoColor) { return "[$($m.G) $($m.W)]" }
+        return "$ESC[1;38;2;$($Pal.BgRGB);48;2;$($m.RGB)m $($m.G) $($m.W) $ESC[0m"
+    }
+
+    function Scale-LogoLines2x([string[]]$Lines) {
+        $out = [System.Collections.Generic.List[string]]::new($Lines.Count * 2)
+        foreach ($l in $Lines) {
+            $sb = [System.Text.StringBuilder]::new($l.Length * 2)
+            foreach ($ch in $l.ToCharArray()) {
+                [void]$sb.Append($ch)
+                [void]$sb.Append($ch)
+            }
+            $d = $sb.ToString()
+            $out.Add($d)
+            $out.Add($d)
+        }
+        return ,$out.ToArray()
+    }
+
+    function Center-Vertical([string[]]$Lines, [int]$InnerH) {
+        $topPad = [Math]::Max(0, [Math]::Floor(($InnerH - $Lines.Count) / 2))
+        if ($topPad -le 0) { return ,$Lines }
+        $out = [System.Collections.Generic.List[string]]::new($topPad + $Lines.Count)
+        for ($i = 0; $i -lt $topPad; $i++) { $out.Add("") }
+        foreach ($l in $Lines) { $out.Add($l) }
+        return ,$out.ToArray()
+    }
+
+    function Get-ResponsiveTargetLogo([string]$TargetId, [int]$InnerW, [int]$InnerH) {
+        $full = Get-TargetLogo $TargetId $false
+        $maxW = 0
+        foreach ($ll in $full) { if ($ll.Length -gt $maxW) { $maxW = $ll.Length } }
+        # Fullscreen tier: 2x aspect-preserving scale when panel has generous room.
+        if ($InnerW -ge ($maxW * 2 + 4) -and $InnerH -ge ($full.Count * 2 + 2)) {
+            return ,(Scale-LogoLines2x $full)
+        }
+        # 1/2 screen (horizontal or vertical) tier: full fastfetch logo.
+        if ($InnerW -ge ($maxW + 2) -and $InnerH -ge ($full.Count + 1)) {
+            return ,$full
+        }
+        # 1/4 screen / compact tier: small fastfetch logo.
+        return ,(Get-TargetLogo $TargetId $true)
+    }
+
+    function Get-UmbraWordmarkLines([int]$Tier) {
         $word = @(
             "$B_F$B_F$S_TR   $B_F$B_F$S_TR$B_F$B_F$B_F$S_TR   $B_F$B_F$B_F$S_TR$B_F$B_F$B_F$B_F$B_F$B_F$S_TR $B_F$B_F$B_F$B_F$B_F$B_F$S_TR  $B_F$B_F$B_F$B_F$B_F$S_TR "
             "$B_F$B_F$S_V   $B_F$B_F$S_V$B_F$B_F$B_F$B_F$S_TR $B_F$B_F$B_F$B_F$S_V$B_F$B_F$S_TL$S_H$S_H$B_F$B_F$S_TR$B_F$B_F$S_TL$S_H$S_H$B_F$B_F$S_TR$B_F$B_F$S_TL$S_H$S_H$B_F$B_F$S_TR"
@@ -222,7 +528,7 @@ function Invoke-UmbraWindowsInstaller {
             "$S_BL$B_F$B_F$B_F$B_F$B_F$B_F$S_TL$S_BR$B_F$B_F$S_V $S_BL$S_H$S_BR $B_F$B_F$S_V$B_F$B_F$B_F$B_F$B_F$B_F$S_TL$S_BR$B_F$B_F$S_V  $B_F$B_F$S_V$B_F$B_F$S_V  $B_F$B_F$S_V"
             " $S_BL$S_H$S_H$S_H$S_H$S_H$S_BR $S_BL$S_H$S_BR     $S_BL$S_H$S_BR$S_BL$S_H$S_H$S_H$S_H$S_H$S_BR $S_BL$S_H$S_BR  $S_BL$S_H$S_BR$S_BL$S_H$S_BR  $S_BL$S_H$S_BR"
         )
-        if (-not $IncludeEclipse) { return $word }
+        if ($Tier -le 0) { return ,$word }
         $ecl = @(
             "             $B_D$B_D$($B_F * 10)$B_D$B_D             "
             "          $B_D$($B_F * 4)$($B_U * 10)$($B_F * 4)$B_D          "
@@ -234,12 +540,31 @@ function Invoke-UmbraWindowsInstaller {
             "        $B_U$($B_F * 3)$B_D    $($B_U * 6)    $B_D$($B_F * 3)$B_U        "
             "          $B_U$($B_F * 4)$($B_D * 10)$($B_F * 4)$B_U          "
             "             $B_U$B_U$($B_F * 10)$B_U$B_U             "
-            ""
         )
-        return @($ecl + $word)
+        if ($Tier -ge 2) {
+            $bigEcl = Scale-LogoLines2x $ecl
+            return ,@($bigEcl + @("") + $word)
+        }
+        return ,@($ecl + @("") + $word)
     }
 
-    function Get-TargetLogo([string]$TargetId) {
+    function Get-TargetLogo([string]$TargetId, [bool]$Compact) {
+        if ($Compact) {
+            switch ($TargetId) {
+                "arch" {
+                    return @('      /\', '     /  \', '    /\   \', '   /      \', '  /   ,,   \', ' /   |  |  -\', "/_-''    ''-_\")
+                }
+                "ubuntu" {
+                    return @('         _', '     ---(_)', ' _/  ---  \', '(_) |   |', '  \  --- _/', '     ---(_)')
+                }
+                "fedora" {
+                    return @("        ,'''''.", "       |   ,.  |", "       |  |  '_'", "  ,....|  |..", ".'  ,_;   ..'", "|  |   |  |", "|  ',_,'  |", " '.     ,'", "   '''''")
+                }
+                default {
+                    return @('////////  ////////', '////////  ////////', '////////  ////////', '', '////////  ////////', '////////  ////////', '////////  ////////')
+                }
+            }
+        }
         switch ($TargetId) {
             "powershell" {
                 return @(
@@ -331,67 +656,60 @@ function Invoke-UmbraWindowsInstaller {
         }
     }
 
-    # Renders a flush W x H panel (array of H strings) with inline title in top border.
-    function Build-Panel([hashtable]$Pal, [string]$Title, [string[]]$Lines, [int]$W, [int]$H, [bool]$Focused, [int]$Frame, [string]$AccentRgb = "") {
+    # Renders a canonical panel: kind = "main" (heavy Corona), "side" (light counter-flowing Tide), "error" (heavy red).
+    function Build-Panel([hashtable]$Pal, [string]$Title, [string[]]$Lines, [int]$W, [int]$H, [string]$Kind, [int]$Frame) {
         if ($W -lt 12) { $W = 12 }
         if ($H -lt 4) { $H = 4 }
         $innerW = $W - 2
         $innerH = $H - 2
-        $bg = "$ESC[48;2;$($Pal.BgRGB)m"
-        $surf = "$ESC[48;2;$($Pal.SurfRGB)m"
-        $brdRgb = if ($AccentRgb) { $AccentRgb } else { $Pal.BrdRGB }
-        $brd = "$ESC[38;2;${brdRgb}m"
-        $titleCol = "$ESC[1;38;2;${brdRgb}m"
-        $acc = "$ESC[1;38;2;$($Pal.AccRGB)m"
-        $rst = "$ESC[0m"
-        $phase = ($Frame % 48) / 48.0
+        $bg = if ($NoColor) { "" } else { "$ESC[48;2;$($Pal.BgRGB)m" }
+        $surf = if ($NoColor) { "" } else { "$ESC[48;2;$($Pal.SurfRGB)m" }
+        $fgTitle = if ($NoColor) { "" } elseif ($Kind -eq "side") { "$ESC[38;2;$($Pal.MutedRGB)m" } else { "$ESC[1;38;2;$($Pal.FgRGB)m" }
+        $rst = if ($NoColor) { "" } else { "$ESC[0m" }
+        $heavy = ($Kind -ne "side")
 
-        $tl = if ($Focused) { $H_TL } else { $L_TL }
-        $tr = if ($Focused) { $H_TR } else { $L_TR }
-        $bl = if ($Focused) { $H_BL } else { $L_BL }
-        $br = if ($Focused) { $H_BR } else { $L_BR }
-        $hz = if ($Focused) { $H_HZ } else { $L_HZ }
-        $vt = if ($Focused) { $H_VT } else { $L_VT }
+        $tl = if ($heavy) { $H_TL } else { $L_TL }
+        $tr = if ($heavy) { $H_TR } else { $L_TR }
+        $bl = if ($heavy) { $H_BL } else { $L_BL }
+        $br = if ($heavy) { $H_BR } else { $L_BR }
+        $hz = if ($heavy) { $H_HZ } else { $L_HZ }
+        $vt = if ($heavy) { $H_VT } else { $L_VT }
+
+        $off = 0.0
+        if (-not $NoMotion) {
+            if ($Kind -eq "side") { $off = -$Frame * 0.007 } else { $off = $Frame * 0.012 }
+        }
+        $per = [double][Math]::Max(1, 2 * ($W + $H - 2))
+
+        function Get-BorderColor([double]$Idx) {
+            if ($NoColor) { return "" }
+            if ($Kind -eq "error") { return "$ESC[38;2;$($Pal.ErrRGB)m" }
+            $f = ($Idx / $per) + $off
+            $rgb = if ($Kind -eq "side") { Get-TideRgb $Pal $f } else { Get-CoronaRgb $Pal $f }
+            return "$ESC[38;2;${rgb}m"
+        }
 
         $rows = [System.Collections.Generic.List[string]]::new($H)
-
-        # Top border with inline title
         $titleTxt = if ($Title) { " $Title " } else { "" }
         if ($titleTxt.Length -gt ($innerW - 2)) { $titleTxt = $titleTxt.Substring(0, [Math]::Max(0, $innerW - 2)) }
+
+        # Top border
         $top = [System.Text.StringBuilder]::new()
-        if ($Focused) {
-            $cStart = Get-CoronaRgb $Pal $phase
-            $cEnd   = Get-CoronaRgb $Pal ($phase + 0.45)
-            [void]$top.Append("$surf$ESC[38;2;${cStart}m$tl")
-            $x = 1
-            if ($titleTxt -and $innerW -ge 4) {
-                [void]$top.Append("$hz$acc$titleTxt")
-                $x += 1 + $titleTxt.Length
-            }
-            $rem = $innerW - $x + 1
-            if ($rem -gt 0) {
-                $seg = [Math]::Max(1, [Math]::Floor($rem / 8))
-                for ($i = 0; $i -lt $rem; $i++) {
-                    if ($i % $seg -eq 0) {
-                        $t = $phase + (($x + $i) / [double][Math]::Max(1, $W - 1)) * 0.55
-                        $rgb = Get-CoronaRgb $Pal $t
-                        [void]$top.Append("$ESC[38;2;${rgb}m")
-                    }
-                    [void]$top.Append($hz)
-                }
-            }
-            [void]$top.Append("$ESC[38;2;${cEnd}m$tr$rst")
-        } else {
-            [void]$top.Append("$surf$brd$tl")
-            $x = 1
-            if ($titleTxt -and $innerW -ge 4) {
-                [void]$top.Append("$hz$titleCol$titleTxt$rst$surf$brd")
-                $x += 1 + $titleTxt.Length
-            }
-            $rem = [Math]::Max(0, $innerW - $x + 1)
-            [void]$top.Append(([string]$hz) * $rem)
-            [void]$top.Append("$tr$rst")
+        [void]$top.Append("$bg$(Get-BorderColor 0)$tl")
+        $x = 1
+        if ($titleTxt -and $innerW -ge 4) {
+            [void]$top.Append("$(Get-BorderColor 1)$hz$bg$fgTitle$titleTxt")
+            $x += 1 + $titleTxt.Length
         }
+        $rem = $innerW - $x + 1
+        if ($rem -gt 0) {
+            $seg = [Math]::Max(1, [Math]::Floor($rem / 8))
+            for ($i = 0; $i -lt $rem; $i++) {
+                if ($i % $seg -eq 0) { [void]$top.Append("$bg$(Get-BorderColor ($x + $i))") }
+                [void]$top.Append($hz)
+            }
+        }
+        [void]$top.Append("$bg$(Get-BorderColor ($W - 1))$tr$rst")
         $rows.Add($top.ToString())
 
         # Body rows
@@ -400,259 +718,221 @@ function Invoke-UmbraWindowsInstaller {
             $vis = Get-PlainLen $content
             if ($vis -gt $innerW) {
                 $plain = [regex]::Replace($content, "$ESC\[[0-9;?]*[A-Za-z]", "")
-                $content = "$surf$ESC[38;2;$($Pal.FgRGB)m" + $plain.Substring(0, $innerW)
+                $content = "$surf" + $(if (-not $NoColor) { "$ESC[38;2;$($Pal.FgRGB)m" } else { "" }) + $plain.Substring(0, $innerW)
                 $vis = $innerW
             }
             $pad = if ($vis -lt $innerW) { "$surf" + (" " * ($innerW - $vis)) } else { "" }
-            if ($Focused) {
-                $ny = ($r + 1) / [double][Math]::Max(1, $H - 1)
-                $lc = Get-CoronaRgb $Pal ($phase + $ny * 0.35)
-                $rc = Get-CoronaRgb $Pal ($phase + 0.55 + $ny * 0.35)
-                $rows.Add("$surf$ESC[38;2;${lc}m$vt$surf$content$pad$surf$ESC[38;2;${rc}m$vt$rst")
-            } else {
-                $rows.Add("$surf$brd$vt$surf$content$pad$surf$brd$vt$rst")
-            }
+            $rIdx = $W + $r
+            $lIdx = (2 * ($W + $H - 2)) - 1 - $r
+            $rows.Add("$bg$(Get-BorderColor $lIdx)$vt$surf$content$pad$bg$(Get-BorderColor $rIdx)$vt$rst")
         }
 
         # Bottom border
         $bot = [System.Text.StringBuilder]::new()
-        if ($Focused) {
-            $cBL = Get-CoronaRgb $Pal ($phase + 0.35)
-            $cBR = Get-CoronaRgb $Pal ($phase + 0.85)
-            [void]$bot.Append("$surf$ESC[38;2;${cBL}m$bl")
-            $seg = [Math]::Max(1, [Math]::Floor($innerW / 8))
-            for ($i = 0; $i -lt $innerW; $i++) {
-                if ($i % $seg -eq 0) {
-                    $t = $phase + 0.35 + (($i + 1) / [double][Math]::Max(1, $W - 1)) * 0.50
-                    $rgb = Get-CoronaRgb $Pal $t
-                    [void]$bot.Append("$ESC[38;2;${rgb}m")
-                }
-                [void]$bot.Append($hz)
-            }
-            [void]$bot.Append("$ESC[38;2;${cBR}m$br$rst")
-        } else {
-            [void]$bot.Append("$surf$brd$bl" + (([string]$hz) * $innerW) + "$br$rst")
+        $botStart = $W + $innerH
+        [void]$bot.Append("$bg$(Get-BorderColor ($botStart + $W - 1))$bl")
+        $seg = [Math]::Max(1, [Math]::Floor($innerW / 8))
+        for ($i = 0; $i -lt $innerW; $i++) {
+            if ($i % $seg -eq 0) { [void]$bot.Append("$bg$(Get-BorderColor ($botStart + ($W - 2 - $i)))") }
+            [void]$bot.Append($hz)
         }
+        [void]$bot.Append("$bg$(Get-BorderColor $botStart)$br$rst")
         $rows.Add($bot.ToString())
         return ,$rows.ToArray()
     }
 
+    function Build-ChromeFrame(
+        [hashtable]$Pal, [hashtable]$Lay, [string]$Context, [string]$StepLabel, [int]$StepIdx, [int]$StepTotal,
+        [string]$LeftTitle, [string[]]$LeftLines, [string]$LeftKind,
+        [string]$RightTitle, [string[]]$RightLines,
+        [hashtable]$Banner, [array]$FooterKeys, [string]$FooterRight, [int]$Frame,
+        [string[]]$RailSteps = $null, [bool]$ShowLinuxGroup = $true
+    ) {
+        $W = $Lay.W; $H = $Lay.H
+        $bg = if ($NoColor) { "" } else { "$ESC[48;2;$($Pal.BgRGB)m" }
+        $surf = if ($NoColor) { "" } else { "$ESC[48;2;$($Pal.SurfRGB)m" }
+        $fg = if ($NoColor) { "" } else { "$ESC[38;2;$($Pal.FgRGB)m" }
+        $fgB = if ($NoColor) { "" } else { "$ESC[1;38;2;$($Pal.FgRGB)m" }
+        $mut = if ($NoColor) { "" } else { "$ESC[38;2;$($Pal.MutedRGB)m" }
+        $acc = if ($NoColor) { "" } else { "$ESC[1;38;2;$($Pal.AccRGB)m" }
+        $acc2 = if ($NoColor) { "" } else { "$ESC[1;38;2;$($Pal.Acc2RGB)m" }
+        $inf = if ($NoColor) { "" } else { "$ESC[38;2;$($Pal.InfoRGB)m" }
+        $rst = if ($NoColor) { "" } else { "$ESC[0m" }
+
+        $sb = [System.Text.StringBuilder]::new()
+        if (-not $NoColor) { [void]$sb.Append("$ESC]11;$($Pal.Bg)$BEL") }
+
+        # Row 1: Clean bg top breathing room (separates header cleanly from Windows Terminal tabs)
+        [void]$sb.Append("$ESC[1;1H$bg" + (" " * $W) + "$rst")
+
+        # Single unified header content line: Wordmark (left) + Rail (centered) + Context/Step/Version (right)
+        $hL = "  $acc2$G_WM1$G_WM2$rst$surf $fgB" + "UMBRA$acc2//$fgB" + "SETUP$rst$surf"
+        $steps = if ($RailSteps) { $RailSteps } else { @("WSL", "Distro", "Theme", "Terminal", "Review") }
+        $rail = [System.Text.StringBuilder]::new()
+        [void]$rail.Append("$fgB" + "WINDOWS$rst$surf ")
+        for ($i = 0; $i -lt $steps.Count; $i++) {
+            if ($i -lt $StepIdx) { [void]$rail.Append("$acc$G_DONE$rst$surf ") }
+            elseif ($i -eq $StepIdx) { [void]$rail.Append("$acc$G_CUR$rst$surf $fgB$($steps[$i])$rst$surf ") }
+            else { [void]$rail.Append("$mut$G_NEXT$rst$surf ") }
+        }
+        if ($ShowLinuxGroup) { [void]$rail.Append(" $mut" + "LINUX $G_NEXT$rst$surf") }
+        $rMid = $rail.ToString().TrimEnd()
+
+        $rParts = @()
+        if ($W -ge 100) { $rParts += $Context }
+        if ($StepLabel) { $rParts += $StepLabel }
+        if ($W -ge 92) { $rParts += $VersionTag }
+        $hR = "$mut" + ($rParts -join " $G_DOT ") + "  $rst$surf"
+
+        $lw = Get-PlainLen $hL; $mw = Get-PlainLen $rMid; $rw = Get-PlainLen $hR
+        if (($lw + $mw + $rw + 4) -le $W) {
+            $avail = $W - $lw - $rw
+            $padL = [Math]::Max(2, [Math]::Floor(($avail - $mw) / 2))
+            $padR = [Math]::Max(2, $avail - $mw - $padL)
+            $hdrLine = "$surf$hL" + (" " * $padL) + "$rMid" + (" " * $padR) + "$hR$rst"
+        } else {
+            $shortR = "$mut$StepLabel  $rst$surf"
+            $gap = [Math]::Max(1, $W - $lw - (Get-PlainLen $shortR))
+            $hdrLine = "$surf$hL" + (" " * $gap) + "$shortR$rst"
+        }
+
+        if ($Lay.TallHeader) {
+            [void]$sb.Append("$ESC[2;1H$surf" + (" " * $W) + "$rst")
+            [void]$sb.Append("$ESC[3;1H$hdrLine")
+            [void]$sb.Append("$ESC[4;1H$surf" + (" " * $W) + "$rst")
+            [void]$sb.Append("$ESC[5;1H$bg" + (" " * $W) + "$rst")
+        } else {
+            [void]$sb.Append("$ESC[2;1H$hdrLine")
+            [void]$sb.Append("$ESC[3;1H$bg" + (" " * $W) + "$rst")
+        }
+
+        # Panels start at $Lay.PanelY (6 for tall header, 4 for compact)
+        $lRows = Build-Panel $Pal $LeftTitle $LeftLines $Lay.LW $Lay.PanelH $LeftKind $Frame
+        $rRows = Build-Panel $Pal $RightTitle $RightLines $Lay.RW $Lay.PanelH "side" $Frame
+        $trailPad = " " * [Math]::Max(0, $W - (2 + $Lay.LW + $Lay.RW))
+        for ($r = 0; $r -lt $Lay.PanelH; $r++) {
+            [void]$sb.Append("$ESC[$($r + $Lay.PanelY);1H$bg $($lRows[$r])$bg $($rRows[$r])$bg$trailPad$rst")
+        }
+
+        # Rows H-2..H-1: 2-line status banner slot
+        $slot1 = ""
+        $slot2 = ""
+        if ($Banner) {
+            $chip = Format-Chip $Pal $Banner.Level
+            $chipW = Get-PlainLen $chip
+            $slot1 = "  $chip$bg $fg$($Banner.Line1)"
+            if ($Banner.Line2 -or $Banner.Line2Info) {
+                $slot2 = (" " * (3 + $chipW)) + "$mut$($Banner.Line2)$inf$($Banner.Line2Info)"
+            }
+        }
+        $s1Pad = " " * [Math]::Max(0, $W - (Get-PlainLen $slot1))
+        $s2Pad = " " * [Math]::Max(0, $W - (Get-PlainLen $slot2))
+        [void]$sb.Append("$ESC[$($H - 2);1H$bg$slot1$s1Pad$rst")
+        [void]$sb.Append("$ESC[$($H - 1);1H$bg$slot2$s2Pad$rst")
+
+        # Row H: Footer on surface
+        $ft = [System.Text.StringBuilder]::new()
+        [void]$ft.Append(" ")
+        for ($i = 0; $i -lt $FooterKeys.Count; $i++) {
+            if ($i -gt 0) { [void]$ft.Append("  ") }
+            [void]$ft.Append("$acc$($FooterKeys[$i][0])$rst$surf $mut$($FooterKeys[$i][1])$rst$surf")
+        }
+        $ftL = $ft.ToString()
+        $ftR = if ($FooterRight) { "$mut$FooterRight $rst$surf" } else { "" }
+        $fGap = [Math]::Max(1, $W - (Get-PlainLen $ftL) - (Get-PlainLen $ftR))
+        [void]$sb.Append("$ESC[$H;1H$surf$ftL" + (" " * $fGap) + "$ftR$rst")
+        return $sb.ToString()
+    }
+
     function Render-HeroScreen([hashtable]$Pal, [string]$ThemeKey, [int]$W, [int]$H, [int]$Frame) {
-        $bg = "$ESC[48;2;$($Pal.BgRGB)m"
-        $surf = "$ESC[48;2;$($Pal.SurfRGB)m"
-        $sel = "$ESC[48;2;$($Pal.SelRGB)m"
-        $fg = "$ESC[38;2;$($Pal.FgRGB)m"
-        $fgBold = "$ESC[1;38;2;$($Pal.FgRGB)m"
-        $mut = "$ESC[38;2;$($Pal.MutedRGB)m"
-        $acc = "$ESC[1;38;2;$($Pal.AccRGB)m"
-        $acc2 = "$ESC[1;38;2;$($Pal.Acc2RGB)m"
-        $inf = "$ESC[38;2;$($Pal.InfoRGB)m"
-        $wrn = "$ESC[38;2;$($Pal.WarnRGB)m"
-        $ok = "$ESC[1;38;2;$($Pal.OkRGB)m"
-        $rst = "$ESC[0m"
+        $bg = if ($NoColor) { "" } else { "$ESC[48;2;$($Pal.BgRGB)m" }
+        $surf = if ($NoColor) { "" } else { "$ESC[48;2;$($Pal.SurfRGB)m" }
+        $sel = if ($NoColor) { "" } else { "$ESC[48;2;$($Pal.SelRGB)m" }
+        $fgB = if ($NoColor) { "" } else { "$ESC[1;38;2;$($Pal.FgRGB)m" }
+        $mut = if ($NoColor) { "" } else { "$ESC[38;2;$($Pal.MutedRGB)m" }
+        $acc = if ($NoColor) { "" } else { "$ESC[1;38;2;$($Pal.AccRGB)m" }
+        $acc2 = if ($NoColor) { "" } else { "$ESC[1;38;2;$($Pal.Acc2RGB)m" }
+        $inf = if ($NoColor) { "" } else { "$ESC[38;2;$($Pal.InfoRGB)m" }
+        $wrn = if ($NoColor) { "" } else { "$ESC[38;2;$($Pal.WarnRGB)m" }
+        $ok = if ($NoColor) { "" } else { "$ESC[1;38;2;$($Pal.OkRGB)m" }
+        $rst = if ($NoColor) { "" } else { "$ESC[0m" }
 
         $innerW = [Math]::Max(20, $W - 2)
         $innerH = [Math]::Max(10, $H - 3)
-        $showEclipse = ($H -ge 30 -and $W -ge 54)
-        $logo = Get-UmbraWordmarkLines $showEclipse
-        $phase = ($Frame % 60) / 60.0
+        $logoTier = 0
+        if ($H -ge 42 -and $W -ge 96) { $logoTier = 2 }
+        elseif ($H -ge 30 -and $W -ge 54) { $logoTier = 1 }
+        $logo = Get-UmbraWordmarkLines $logoTier
+        $phase = if ($NoMotion) { 0.0 } else { ($Frame % 60) / 60.0 }
 
         $centerLines = [System.Collections.Generic.List[string]]::new()
         for ($i = 0; $i -lt $logo.Count; $i++) {
-            $t = $phase + ($i / [double][Math]::Max(1, $logo.Count)) * 0.65
-            $rgb = Get-CoronaRgb $Pal $t
-            $centerLines.Add("$ESC[1;38;2;${rgb}m$($logo[$i])$rst$surf")
+            if ($NoColor) {
+                $centerLines.Add($logo[$i])
+            } else {
+                $rgb = Get-CoronaRgb $Pal ($phase + ($i / [double][Math]::Max(1, $logo.Count)) * 0.65)
+                $centerLines.Add("$ESC[1;38;2;${rgb}m$($logo[$i])$rst$surf")
+            }
         }
         $centerLines.Add("")
-        $centerLines.Add("$fgBold Dark by default. Sharp by design.$rst$surf")
+        $centerLines.Add("$fgB Dark by default. Sharp by design.$rst$surf")
         $centerLines.Add("")
-        $desc1 = Wrap-Text "Cross-OS developer environment engine for Windows PowerShell 7 and WSL2." ([Math]::Min(74, $innerW - 6))
-        foreach ($dl in $desc1) { $centerLines.Add("$mut$dl$rst$surf") }
-        $desc2 = Wrap-Text "Zero unsigned binaries  $C_DOT  Fast <160 ms shell  $C_DOT  One palette everywhere." ([Math]::Min(74, $innerW - 6))
-        foreach ($dl in $desc2) { $centerLines.Add("$inf$dl$rst$surf") }
+        foreach ($dl in (Wrap-Text "Cross-OS developer environment engine for Windows PowerShell 7 and WSL2." ([Math]::Min(74, $innerW - 6)))) {
+            $centerLines.Add("$mut$dl$rst$surf")
+        }
+        foreach ($dl in (Wrap-Text "Zero unsigned binaries  $G_DOT  Fast <160 ms shell  $G_DOT  One palette everywhere." ([Math]::Min(74, $innerW - 6)))) {
+            $centerLines.Add("$inf$dl$rst$surf")
+        }
         $centerLines.Add("")
-        $sw = "$acc$C_BLK$C_BLK $acc2$C_BLK$C_BLK $inf$C_BLK$C_BLK $wrn$C_BLK$C_BLK $ok$C_BLK$C_BLK$rst$surf  $mut[$ThemeKey]$rst$surf"
-        $centerLines.Add($sw)
+        $centerLines.Add("$acc$G_BLK$G_BLK $acc2$G_BLK$G_BLK $inf$G_BLK$G_BLK $wrn$G_BLK$G_BLK $ok$G_BLK$G_BLK$rst$surf  $mut[$ThemeKey]$rst$surf")
         $centerLines.Add("")
-        $cta = "$sel$acc2  [ Enter ] Start Setup  $rst$surf"
-        $centerLines.Add($cta)
+        $centerLines.Add("$sel$acc2  [ Enter ] Start Setup  $rst$surf")
 
-        # Center vertically & horizontally inside panel
         $panelLines = [System.Collections.Generic.List[string]]::new()
         $topPad = [Math]::Max(0, [Math]::Floor(($innerH - $centerLines.Count) / 2))
         for ($i = 0; $i -lt $topPad; $i++) { $panelLines.Add("") }
         foreach ($cl in $centerLines) {
-            $vis = Get-PlainLen $cl
-            $lp = [Math]::Max(0, [Math]::Floor(($innerW - $vis) / 2))
+            $lp = [Math]::Max(0, [Math]::Floor(($innerW - (Get-PlainLen $cl)) / 2))
             $panelLines.Add((" " * $lp) + $cl)
         }
-
-        $panelRows = Build-Panel $Pal "UMBRA // SETUP" $panelLines.ToArray() $W ($H - 1) $true $Frame
+        $panelRows = Build-Panel $Pal "UMBRA // SETUP" $panelLines.ToArray() $W ($H - 1) "main" $Frame
 
         $sb = [System.Text.StringBuilder]::new()
-        [void]$sb.Append("$ESC]11;$($Pal.Bg)$BEL")
+        if (-not $NoColor) { [void]$sb.Append("$ESC]11;$($Pal.Bg)$BEL") }
         for ($r = 0; $r -lt $panelRows.Count; $r++) {
             [void]$sb.Append("$ESC[$($r + 1);1H$($panelRows[$r])")
         }
-        $footer = " Enter / Space: start   t: theme ($ThemeKey)   q: quit"
-        if ($footer.Length -gt $W) { $footer = $footer.Substring(0, $W) }
+        $footer = " enter start   t theme ($ThemeKey)   q quit"
         $fPad = " " * [Math]::Max(0, $W - $footer.Length)
-        [void]$sb.Append("$ESC[$H;1H$bg$mut$footer$fPad$rst")
+        [void]$sb.Append("$ESC[$H;1H$surf$mut$footer$fPad$rst")
         return $sb.ToString()
     }
 
-    function Render-TargetScreen([hashtable]$Pal, [string]$ThemeKey, [array]$Targets, [int]$Cur, [string[]]$InstalledDistros, [int]$W, [int]$H, [int]$Frame) {
-        $bg = "$ESC[48;2;$($Pal.BgRGB)m"
-        $surf = "$ESC[48;2;$($Pal.SurfRGB)m"
-        $sel = "$ESC[48;2;$($Pal.SelRGB)m"
-        $fg = "$ESC[38;2;$($Pal.FgRGB)m"
-        $fgBold = "$ESC[1;38;2;$($Pal.FgRGB)m"
-        $mut = "$ESC[38;2;$($Pal.MutedRGB)m"
-        $acc = "$ESC[1;38;2;$($Pal.AccRGB)m"
-        $acc2 = "$ESC[1;38;2;$($Pal.Acc2RGB)m"
-        $inf = "$ESC[38;2;$($Pal.InfoRGB)m"
-        $wrn = "$ESC[38;2;$($Pal.WarnRGB)m"
-        $ok = "$ESC[1;38;2;$($Pal.OkRGB)m"
-        $rst = "$ESC[0m"
-
-        $sb = [System.Text.StringBuilder]::new()
-        [void]$sb.Append("$ESC]11;$($Pal.Bg)$BEL")
-
-        # Row 1: Flush header bar
-        $hdrL = " $acc$C_DIA UMBRA$rst$bg$mut // SETUP$rst$bg  $inf$($Pal.Name)$rst$bg"
-        $hdrR = "$mut" + "Step 1/1 $C_DOT [$ThemeKey] $rst$bg"
-        $gap = [Math]::Max(1, $W - (Get-PlainLen $hdrL) - (Get-PlainLen $hdrR))
-        [void]$sb.Append("$ESC[1;1H$bg$hdrL" + (" " * $gap) + "$hdrR$rst")
-
-        $mainH = [Math]::Max(10, $H - 2)
-        $split = ($W -ge 96)
-        $leftW = if ($split) { [Math]::Floor($W * 0.54) } else { $W }
-        $rightW = $W - $leftW
-        $leftInner = [Math]::Max(20, $leftW - 2)
-
-        # Build left panel content with proper word-wrapping
-        $leftLines = [System.Collections.Generic.List[string]]::new()
-        $leftLines.Add("")
-        $leftLines.Add(" $acc Choose your Umbra target$rst$surf")
-        $leftLines.Add(" $mut Zero unsigned .exe binaries $C_DOT Smart App Control safe$rst$surf")
-        $leftLines.Add("")
-
-        for ($i = 0; $i -lt $Targets.Count; $i++) {
-            $t = $Targets[$i]
-            $tag = ""
-            if ($t.Id -ne "powershell") {
-                $ex = Find-ExistingDistro $t.Id $InstalledDistros
-                $tag = if ($ex) { " [installed: $ex]" } else { " [new install]" }
-            }
-            $num = $i + 1
-            if ($i -eq $Cur) {
-                $rowTxt = " > $num. $($t.Label)$tag"
-                $pad = " " * [Math]::Max(0, $leftInner - $rowTxt.Length)
-                $leftLines.Add("$sel$acc2 > $num. $($t.Label)$ok$tag$sel$pad$rst$surf")
-                foreach ($dl in (Wrap-Text $t.Desc ($leftInner - 6))) {
-                    $leftLines.Add("     $fg$dl$rst$surf")
-                }
-            } else {
-                $leftLines.Add("   $fgBold$num. $($t.Label)$mut$tag$rst$surf")
-                foreach ($dl in (Wrap-Text $t.Desc ($leftInner - 6))) {
-                    $leftLines.Add("     $mut$dl$rst$surf")
-                }
-            }
-            $leftLines.Add("")
-        }
-        $sw = " $acc$C_BLK$C_BLK $acc2$C_BLK$C_BLK $inf$C_BLK$C_BLK $wrn$C_BLK$C_BLK $ok$C_BLK$C_BLK$rst$surf  $mut" + "Theme: $acc$ThemeKey$rst$surf $mut(t to cycle)$rst$surf"
-        $leftLines.Add($sw)
-
-        $leftRows = Build-Panel $Pal "TARGET" $leftLines.ToArray() $leftW $mainH $true $Frame
-
-        if ($split) {
-            $selT = $Targets[$Cur]
-            $rightInner = [Math]::Max(20, $rightW - 2)
-            $logo = Get-TargetLogo $selT.Id
-            $logoRgb = switch ($selT.Id) {
-                "powershell" { $Pal.InfoRGB }
-                "arch"       { $Pal.InfoRGB }
-                "ubuntu"     { $Pal.Acc2RGB }
-                default      { $Pal.AccRGB }
-            }
-            $logoCol = "$ESC[1;38;2;${logoRgb}m"
-            $logoMaxW = 0
-            foreach ($ll in $logo) { if ($ll.Length -gt $logoMaxW) { $logoMaxW = $ll.Length } }
-            $blockPad = [Math]::Max(1, [Math]::Floor(($rightInner - $logoMaxW) / 2))
-
-            $rContent = [System.Collections.Generic.List[string]]::new()
-            foreach ($ll in $logo) {
-                $rContent.Add((" " * $blockPad) + "$logoCol$ll$rst$surf")
-            }
-            $rContent.Add("")
-            $metaTitle = $selT.PreviewTitle
-            $mp = [Math]::Max(1, [Math]::Floor(($rightInner - $metaTitle.Length) / 2))
-            $rContent.Add((" " * $mp) + "$logoCol$metaTitle$rst$surf")
-            $rContent.Add("")
-            foreach ($b in $selT.Bullets) {
-                foreach ($bl in (Wrap-Text ($C_DOT + " " + $b) ($rightInner - 6))) {
-                    $bp = [Math]::Max(1, [Math]::Floor(($rightInner - $bl.Length) / 2))
-                    $rContent.Add((" " * $bp) + "$mut$bl$rst$surf")
-                }
-            }
-
-            $rightLines = [System.Collections.Generic.List[string]]::new()
-            $rTopPad = [Math]::Max(0, [Math]::Floor((($mainH - 2) - $rContent.Count) / 2))
-            for ($i = 0; $i -lt $rTopPad; $i++) { $rightLines.Add("") }
-            foreach ($rc in $rContent) { $rightLines.Add($rc) }
-
-            $rightRows = Build-Panel $Pal ("LIVE PREVIEW // " + $selT.Id.ToUpperInvariant()) $rightLines.ToArray() $rightW $mainH $false $Frame $logoRgb
-            for ($r = 0; $r -lt $mainH; $r++) {
-                [void]$sb.Append("$ESC[$($r + 2);1H$($leftRows[$r])$($rightRows[$r])")
-            }
-        } else {
-            for ($r = 0; $r -lt $mainH; $r++) {
-                [void]$sb.Append("$ESC[$($r + 2);1H$($leftRows[$r])")
-            }
-        }
-
-        # Bottom row: Footer bar (no trailing newline!)
-        $footer = " Up/Down or 1-4: select   Enter: install   Esc: cover   t: theme ($ThemeKey)   q: quit"
-        if ($footer.Length -gt $W) { $footer = $footer.Substring(0, $W) }
-        $fPad = " " * [Math]::Max(0, $W - $footer.Length)
-        [void]$sb.Append("$ESC[$H;1H$bg$mut$footer$fPad$rst")
-        return $sb.ToString()
-    }
-
-    function Show-UmbraPicker([string[]]$InstalledDistros) {
+    function Show-UmbraWizard([string[]]$InstalledDistros, [hashtable]$WslCaps, [hashtable]$PsStatus, [string]$InitialTheme) {
         $targets = @(
-            @{
-                Id = "powershell"; Label = "Umbra PowerShell 7 (Native Windows)"
-                Desc = "Fast modular pwsh 7 (<160 ms), Starship, zoxide, eza, bat, fzf/PSFzf, carapace, delta, and Windows Terminal theme."
-                PreviewTitle = "Native Windows PowerShell 7"
-                Bullets = @("Startup < 160 ms (single-file bundle + OnIdle)", "17 upstream winget CLIs + JetBrainsMono NF", "PSReadLine Emacs + Umbra palette everywhere")
-            },
-            @{
-                Id = "arch"; Label = "WSL2 - Arch Linux"
-                Desc = "Rolling, minimal Arch Linux inside WSL2 with Windows Terminal fragment and full Bubble Tea Corona TUI."
-                PreviewTitle = "WSL2 Arch Linux + Corona TUI"
-                Bullets = @("Auto-enables WSL2 and installs or reuses Arch", "Writes Umbra Windows Terminal profile fragment", "Launches full Linux ELF Corona TUI inside WSL")
-            },
-            @{
-                Id = "ubuntu"; Label = "WSL2 - Ubuntu LTS"
-                Desc = "Ubuntu 24.04 LTS inside WSL2 with Windows Terminal fragment and full Bubble Tea Corona TUI."
-                PreviewTitle = "WSL2 Ubuntu LTS + Corona TUI"
-                Bullets = @("Auto-enables WSL2 and installs or reuses Ubuntu", "Writes Umbra Windows Terminal profile fragment", "Launches full Linux ELF Corona TUI inside WSL")
-            },
-            @{
-                Id = "fedora"; Label = "WSL2 - Fedora"
-                Desc = "Recent upstream Fedora inside WSL2 with Windows Terminal fragment and full Bubble Tea Corona TUI."
-                PreviewTitle = "WSL2 Fedora + Corona TUI"
-                Bullets = @("Auto-enables WSL2 and installs or reuses Fedora", "Writes Umbra Windows Terminal profile fragment", "Launches full Linux ELF Corona TUI inside WSL")
-            }
+            @{ Id = "ubuntu";     Label = "Ubuntu LTS";   Line = "the most common" }
+            @{ Id = "fedora";     Label = "Fedora";       Line = "recent, close to upstream" }
+            @{ Id = "arch";       Label = "Arch";         Line = "rolling, minimal" }
+            @{ Id = "powershell"; Label = "PowerShell 7"; Line = "native Windows, <200 ms" }
         )
         $themes = @("umbra", "void", "lux")
-        $screen = "hero"
-        $cur = 0
-        $themeIdx = 0
-        if ($env:UMBRA_THEME -and $themes -contains $env:UMBRA_THEME.ToLowerInvariant()) {
-            $themeIdx = [array]::IndexOf($themes, $env:UMBRA_THEME.ToLowerInvariant())
-        }
+        $themeIdx = [Math]::Max(0, [array]::IndexOf($themes, $InitialTheme))
+        $screen = "hero" # hero -> distro -> target/name/pstools -> review
+        $cur = 2
+        $targetInto = $true
+        $customName = ""
+        $nameErr = ""
+        $reviewBtn = 0 # 0=Install, 1=Dry run, 2=Back
+        $wslVer = if ($WslCaps.Version) { "WSL $($WslCaps.Version)" } else { "WSL 2" }
+
+        # PowerShell 7 Tools Tree state
+        $psCatalog = Get-PowerShellToolCatalog
+        $psTicks = @{}
+        foreach ($it in $psCatalog) { $psTicks[$it.Id] = [bool]$it.Default }
+        $psOpen = @{ "prompt-shell" = $true; "dev" = $true; "utilities" = $true }
+        $psCur = 0
+        $psFilter = ""
+        $psFiltering = $false
 
         $enterAlt = "$ESC[?1049h$ESC[?25l$ESC[2J"
         $leaveAlt = "$ESC]111$BEL$ESC[0m$ESC[?25h$ESC[?1049l"
@@ -660,10 +940,11 @@ function Invoke-UmbraWindowsInstaller {
         try {
             $lastW = -1; $lastH = -1; $frame = 0; $dirty = $true
             $lastAnim = [System.Diagnostics.Stopwatch]::StartNew()
+            $transFrames = 0
 
             while ($true) {
-                $W = [Math]::Max(40, [Console]::WindowWidth)
-                $H = [Math]::Max(18, [Console]::WindowHeight)
+                $W = [Math]::Max(60, [Console]::WindowWidth)
+                $H = [Math]::Max(20, [Console]::WindowHeight)
                 if ($W -ne $lastW -or $H -ne $lastH) {
                     $lastW = $W; $lastH = $H
                     [Console]::Write("$ESC[2J$ESC[H")
@@ -673,20 +954,394 @@ function Invoke-UmbraWindowsInstaller {
                 if ($dirty) {
                     $tk = $themes[$themeIdx]
                     $pal = $Palettes[$tk]
-                    $out = if ($screen -eq "hero") {
-                        Render-HeroScreen $pal $tk $W $H $frame
+                    $lay = Get-Layout $W $H
+                    $compact = ($lay.Size -eq "compact")
+                    $surf = if ($NoColor) { "" } else { "$ESC[48;2;$($pal.SurfRGB)m" }
+                    $fg = if ($NoColor) { "" } else { "$ESC[38;2;$($pal.FgRGB)m" }
+                    $fgB = if ($NoColor) { "" } else { "$ESC[1;38;2;$($pal.FgRGB)m" }
+                    $mut = if ($NoColor) { "" } else { "$ESC[38;2;$($pal.MutedRGB)m" }
+                    $acc = if ($NoColor) { "" } else { "$ESC[1;38;2;$($pal.AccRGB)m" }
+                    $ok = if ($NoColor) { "" } else { "$ESC[1;38;2;$($pal.OkRGB)m" }
+                    $wrn = if ($NoColor) { "" } else { "$ESC[1;38;2;$($pal.WarnRGB)m" }
+                    $errC = if ($NoColor) { "" } else { "$ESC[1;38;2;$($pal.ErrRGB)m" }
+                    $inf = if ($NoColor) { "" } else { "$ESC[38;2;$($pal.InfoRGB)m" }
+                    $rst = if ($NoColor) { "" } else { "$ESC[0m" }
+
+                    $selT = $targets[$cur]
+                    $exList = @(if ($selT.Id -eq "powershell") {
+                        if ($PsStatus.Installed) { $PsStatus.Label }
                     } else {
-                        Render-TargetScreen $pal $tk $targets $cur $InstalledDistros $W $H $frame
+                        Find-ExistingDistros $selT.Id $InstalledDistros
+                    })
+                    $firstEx = if ($exList.Count -gt 0) { [string]$exList[0] } else { "" }
+
+                    if ($screen -eq "hero") {
+                        [Console]::Write((Render-HeroScreen $pal $tk $W $H $frame))
+                    } elseif ($screen -eq "distro") {
+                        $lLines = [System.Collections.Generic.List[string]]::new()
+                        $lLines.Add("")
+                        $lLines.Add("  $fgB" + "Where should Umbra set up?$rst$surf")
+                        $lLines.Add("  $mut" + "A WSL Linux distro, or PowerShell 7.$rst$surf")
+                        $lLines.Add("")
+                        $instCnt = 0
+                        for ($i = 0; $i -lt $targets.Count; $i++) {
+                            $t = $targets[$i]
+                            $ex = @(if ($t.Id -eq "powershell") {
+                                if ($PsStatus.Installed) { $PsStatus.Label }
+                            } else {
+                                Find-ExistingDistros $t.Id $InstalledDistros
+                            })
+                            if ($ex.Count -gt 0) { $instCnt++ }
+                            $f = ($i -eq $cur)
+                            $lead = if ($f) { "$acc$G_ARR " } else { "  " }
+                            $rad = if ($f) { "$acc($G_RAD)" } else { "$mut( )" }
+                            $lbl = if ($f) { "$fgB$($t.Label)" } else { "$fg$($t.Label)" }
+                            $badge = ""
+                            if ($ex.Count -gt 0) {
+                                $bTxt = if ($compact) { "$G_OK installed" } else { "$G_OK installed $G_DOT $([string]$ex[0])" }
+                                $badge = "  $ok$bTxt"
+                            }
+                            $lLines.Add("  $lead$rad $lbl$badge$rst$surf")
+                            $lLines.Add("        $mut$($t.Line)$rst$surf")
+                            $lLines.Add("")
+                        }
+                        $lLines.Add("  $mut$($targets.Count) targets $G_DOT $instCnt installed$rst$surf")
+
+                        $rLines = [System.Collections.Generic.List[string]]::new()
+                        $rIn = $lay.RW - 2
+                        $rInH = $lay.PanelH - 2
+                        $logo = Get-ResponsiveTargetLogo $selT.Id $rIn ($rInH - 3)
+                        $logoRgb = switch ($selT.Id) { "ubuntu" { "233;84;32" } "fedora" { "81;162;218" } "arch" { "23;147;209" } default { $pal.InfoRGB } }
+                        $logoCol = if ($NoColor) { "" } else { "$ESC[1;38;2;${logoRgb}m" }
+                        $maxLW = 0; foreach ($ll in $logo) { if ($ll.Length -gt $maxLW) { $maxLW = $ll.Length } }
+                        $bPad = " " * [Math]::Max(1, [Math]::Floor(($rIn - $maxLW) / 2))
+                        foreach ($ll in $logo) { $rLines.Add("$bPad$logoCol$ll$rst$surf") }
+                        $rLines.Add("")
+                        $cap = "$($selT.Label) $G_DOT $($selT.Line)"
+                        $cPad = " " * [Math]::Max(1, [Math]::Floor(($rIn - $cap.Length) / 2))
+                        $rLines.Add("$cPad$fgB$cap$rst$surf")
+                        if ($firstEx) {
+                            $exTxt = "$G_OK installed $G_DOT $firstEx"
+                            $ePad = " " * [Math]::Max(1, [Math]::Floor(($rIn - $exTxt.Length) / 2))
+                            $rLines.Add("$ePad$ok$exTxt$rst$surf")
+                        }
+                        $rCentered = Center-Vertical $rLines.ToArray() $rInH
+
+                        $bn = $null
+                        if ($selT.Id -eq "powershell" -and $firstEx) {
+                            $bn = @{ Level = "info"; Line1 = "PowerShell 7 already has Umbra installed ($firstEx). Next: pick tools to install or update." }
+                        } elseif ($firstEx) {
+                            $bn = @{ Level = "info"; Line1 = "$($selT.Label) is installed as $firstEx. Next: install into it, or create a new one." }
+                        }
+                        $out = Build-ChromeFrame $pal $lay "PowerShell 7" "2/5" 1 5 "DISTRO" $lLines.ToArray() "main" "TARGET" $rCentered $bn @(@("up/dn","move"),@("enter","choose"),@("t","theme ($tk)"),@("esc","cover"),@("q","quit")) $wslVer $frame
+                        [Console]::Write($out)
+                    } elseif ($screen -eq "pstools") {
+                        $tRows = Build-PsTreeRows $psCatalog $psTicks $psOpen $psFilter
+                        if ($psCur -ge $tRows.Count -and $tRows.Count -gt 0) { $psCur = $tRows.Count - 1 }
+                        $selCnt = @($psCatalog | Where-Object { $psTicks[$_.Id] }).Count
+                        $addCnt = @($psCatalog | Where-Object { $psTicks[$_.Id] -and -not $_.Default }).Count
+                        $rmCnt  = @($psCatalog | Where-Object { (-not $psTicks[$_.Id]) -and $_.Default }).Count
+
+                        $lLines = [System.Collections.Generic.List[string]]::new()
+                        $lLines.Add("")
+                        if ($psFiltering -or $psFilter) {
+                            $mCnt = @($tRows | Where-Object { -not $_.IsCat }).Count
+                            $lLines.Add("  $acc/$rst$surf $fg$psFilter$acc" + "_$rst$surf  $mut$mCnt matches$rst$surf")
+                            $lLines.Add("  $mut" + (([string]$L_HZ) * [Math]::Min(40, [Math]::Max(16, $lay.LW - 8))) + "$rst$surf")
+                        } else {
+                            $lLines.Add("  $fgB" + "Pick your PowerShell 7 tools$rst$surf")
+                            $lLines.Add("  $mut$selCnt of $($psCatalog.Count) $G_DOT +$addCnt $G_MIN$rmCnt vs default$rst$surf")
+                        }
+                        $lLines.Add("")
+
+                        $maxVis = [Math]::Max(6, $lay.PanelH - 7)
+                        $lo = 0
+                        if ($tRows.Count -gt $maxVis) {
+                            $lo = [Math]::Min([Math]::Max(0, $psCur - [Math]::Floor($maxVis / 2)), $tRows.Count - $maxVis)
+                        }
+                        $hi = [Math]::Min($tRows.Count, $lo + $maxVis)
+                        for ($i = $lo; $i -lt $hi; $i++) {
+                            $row = $tRows[$i]
+                            $foc = ($i -eq $psCur)
+                            $lead = if ($foc) { "$acc$G_ARR " } else { "  " }
+                            if ($row.IsCat) {
+                                $caret = if ($row.Open) { $G_OPEN } else { $G_FOLD }
+                                $mk = if ($row.OnCnt -eq $row.Total) { "[$G_DONE]" } elseif ($row.OnCnt -eq 0) { "[ ]" } else { "[-]" }
+                                $mkCol = if ($row.OnCnt -gt 0) { $acc } else { $mut }
+                                $lLines.Add("  $lead$mut$caret $mkCol$mk $fgB$($row.Cat)$rst$surf  $mut$($row.OnCnt) of $($row.Total)$rst$surf")
+                            } else {
+                                $tool = $row.Tool
+                                $br = if ($row.Last) { $G_ELB } else { $G_TEE }
+                                $on = [bool]$psTicks[$tool.Id]
+                                $box = if ($on) { "$acc[$G_DONE]" } else { "$mut[ ]" }
+                                $nmCol = if ($foc) { $fgB } else { $fg }
+                                $tag = ""
+                                if ($on -ne [bool]$tool.Default) {
+                                    $tag = if ($on) { "  $ok+ added" } else { "  $wrn$G_MIN removed" }
+                                } elseif ($tool.Present) {
+                                    $tag = "  $mut$G_OK installed"
+                                }
+                                $lLines.Add("  $lead$mut  $br $box $nmCol$($tool.Id)$tag$rst$surf")
+                            }
+                        }
+
+                        $rLines = [System.Collections.Generic.List[string]]::new()
+                        $rLines.Add("")
+                        if ($psCur -ge 0 -and $psCur -lt $tRows.Count) {
+                            $cr = $tRows[$psCur]
+                            if ($cr.IsCat) {
+                                $rLines.Add("  $fgB$($cr.Cat)$rst$surf")
+                                $rLines.Add("  $mut$($cr.OnCnt) of $($cr.Total) selected$rst$surf")
+                                $rLines.Add("")
+                                $rLines.Add("  $mut" + "space toggles the whole group.$rst$surf")
+                                $rLines.Add("  $mut" + "left/right folds or unfolds.$rst$surf")
+                            } else {
+                                $ct = $cr.Tool
+                                $rLines.Add("  $fgB$($ct.Id)$rst$surf")
+                                $rLines.Add("  $mut$($ct.Cat) $G_DOT $($ct.Src)$rst$surf")
+                                $rLines.Add("")
+                                foreach ($dl in (Wrap-Text $ct.Desc ([Math]::Max(18, $lay.RW - 8)))) {
+                                    $rLines.Add("  $fg$dl$rst$surf")
+                                }
+                                $rLines.Add("")
+                                $stTxt = if ($ct.Present) { "$ok$G_OK already installed" } else { "$mut$G_PEND will install" }
+                                $rLines.Add("  $mut" + "source   $fg$($ct.Src)$rst$surf")
+                                $rLines.Add("  $mut" + "status   $stTxt$rst$surf")
+                            }
+                        }
+                        $rLines.Add("")
+                        $rLines.Add("  $fgB" + "Legend$rst$surf")
+                        $rLines.Add("  $acc[$G_DONE]$mut all  $acc[-]$mut some  [ ] none$rst$surf")
+                        $rLines.Add("  $ok+ added  $wrn$G_MIN removed vs default$rst$surf")
+
+                        $fKeys = if ($psFiltering) {
+                            @(@("up/dn","move"),@("space","tick"),@("esc","clear"),@("enter","done filter"))
+                        } else {
+                            @(@("up/dn","move"),@("lt/rt","fold"),@("space","tick"),@("/","filter"),@("a n r","all none reset"),@("enter","next"))
+                        }
+                        $bn = @{ Level = "info"; Line1 = "Deselected tools are skipped by bootstrap.ps1; existing binaries are never uninstalled." }
+                        $out = Build-ChromeFrame $pal $lay "PowerShell 7" "2/3" 1 3 "TOOLS" $lLines.ToArray() "main" "DETAIL" $rLines.ToArray() $bn $fKeys "$selCnt of $($psCatalog.Count)" $frame @("Target","Tools","Review") $false
+                        [Console]::Write($out)
+                    } elseif ($screen -eq "pstools") {
+                    $tRows = Build-PsTreeRows $psCatalog $psTicks $psOpen $psFilter
+                    if ($psFiltering) {
+                        switch ($k.Key) {
+                            "Escape"    { $psFiltering = $false; $psFilter = ""; $psCur = 0 }
+                            "Enter"     { $psFiltering = $false }
+                            "Backspace" { if ($psFilter.Length -gt 0) { $psFilter = $psFilter.Substring(0, $psFilter.Length - 1); $psCur = 0 } }
+                            "UpArrow"   { $psCur = [Math]::Max(0, $psCur - 1) }
+                            "DownArrow" { $psCur = [Math]::Min([Math]::Max(0, $tRows.Count - 1), $psCur + 1) }
+                            "Spacebar"  {
+                                if ($psCur -ge 0 -and $psCur -lt $tRows.Count -and -not $tRows[$psCur].IsCat) {
+                                    $tid = $tRows[$psCur].Tool.Id
+                                    $psTicks[$tid] = -not [bool]$psTicks[$tid]
+                                }
+                            }
+                            default {
+                                if ($k.KeyChar -ge ' ' -and $k.KeyChar -le '~') { $psFilter += $k.KeyChar; $psCur = 0 }
+                            }
+                        }
+                    } else {
+                        switch ($k.Key) {
+                            "UpArrow"    { $psCur = [Math]::Max(0, $psCur - 1) }
+                            "DownArrow"  { $psCur = [Math]::Min([Math]::Max(0, $tRows.Count - 1), $psCur + 1) }
+                            "LeftArrow"  {
+                                if ($psCur -ge 0 -and $psCur -lt $tRows.Count) {
+                                    $cr = $tRows[$psCur]
+                                    if ($cr.IsCat) { $psOpen[$cr.Cat] = $false }
+                                    else {
+                                        for ($j = $psCur - 1; $j -ge 0; $j--) {
+                                            if ($tRows[$j].IsCat -and $tRows[$j].Cat -eq $cr.Cat) { $psCur = $j; break }
+                                        }
+                                    }
+                                }
+                            }
+                            "RightArrow" {
+                                if ($psCur -ge 0 -and $psCur -lt $tRows.Count -and $tRows[$psCur].IsCat) {
+                                    $psOpen[$tRows[$psCur].Cat] = $true
+                                }
+                            }
+                            "Spacebar"   {
+                                if ($psCur -ge 0 -and $psCur -lt $tRows.Count) {
+                                    $cr = $tRows[$psCur]
+                                    if ($cr.IsCat) {
+                                        $allOn = ($cr.OnCnt -eq $cr.Total)
+                                        foreach ($it in $psCatalog) { if ($it.Cat -eq $cr.Cat) { $psTicks[$it.Id] = -not $allOn } }
+                                    } else {
+                                        $psTicks[$cr.Tool.Id] = -not [bool]$psTicks[$cr.Tool.Id]
+                                    }
+                                }
+                            }
+                            "Escape"     { $screen = "distro"; $transFrames = 3; [Console]::Write("$ESC[2J") }
+                            "Enter"      { $screen = "review"; $transFrames = 3; [Console]::Write("$ESC[2J") }
+                            default {
+                                switch ($k.KeyChar) {
+                                    'k' { $psCur = [Math]::Max(0, $psCur - 1) }
+                                    'j' { $psCur = [Math]::Min([Math]::Max(0, $tRows.Count - 1), $psCur + 1) }
+                                    'h' { if ($psCur -lt $tRows.Count -and $tRows[$psCur].IsCat) { $psOpen[$tRows[$psCur].Cat] = $false } }
+                                    'l' { if ($psCur -lt $tRows.Count -and $tRows[$psCur].IsCat) { $psOpen[$tRows[$psCur].Cat] = $true } }
+                                    '/' { $psFiltering = $true; $psCur = 0 }
+                                    'a' { foreach ($it in $psCatalog) { $psTicks[$it.Id] = $true } }
+                                    'n' { foreach ($it in $psCatalog) { $psTicks[$it.Id] = ($it.Id -eq "git") } }
+                                    'r' { foreach ($it in $psCatalog) { $psTicks[$it.Id] = [bool]$it.Default } }
+                                    't' { $themeIdx = ($themeIdx + 1) % $themes.Count }
+                                    'T' { $themeIdx = ($themeIdx + 1) % $themes.Count }
+                                    'q' { return $null }
+                                    'Q' { return $null }
+                                }
+                            }
+                        }
                     }
-                    [Console]::Write($out)
+                } elseif ($screen -eq "target") {
+                        $lLines = [System.Collections.Generic.List[string]]::new()
+                        $lLines.Add("")
+                        $lLines.Add("  $fgB$($selT.Label) is already installed as $firstEx$rst$surf")
+                        $lLines.Add("  $mut" + "Choose where Umbra sets up $($selT.Label).$rst$surf")
+                        $lLines.Add("")
+                        $m1 = if ($targetInto) { "$acc$G_ARR ($G_RAD) $fgB" } else { "  $mut( ) $fg" }
+                        $m2 = if (-not $targetInto) { "$acc$G_ARR ($G_RAD) $fgB" } else { "  $mut( ) $fg" }
+                        $lLines.Add("  ${m1}Install into $firstEx$rst$surf")
+                        $lLines.Add("        $mut" + "Use the distro you have. Umbra changes it in place.$rst$surf")
+                        $lLines.Add("")
+                        $lLines.Add("  ${m2}Create a new $($selT.Label) distro$rst$surf")
+                        $lLines.Add("        $mut" + "A clean $($selT.Label) next to $firstEx. You name it next.$rst$surf")
+
+                        $rLines = [System.Collections.Generic.List[string]]::new()
+                        $rLines.Add("")
+                        $rLines.Add("  $fgB" + "What Umbra changes$rst$surf")
+                        $rLines.Add("")
+                        $rLines.Add("  $ok+$rst$surf $fg" + "packages    $mut" + "system + mise$rst$surf")
+                        $rLines.Add("  $ok+$rst$surf $fg" + "shell       $mut" + "fish/zsh, Umbra config$rst$surf")
+                        $rLines.Add("  $wrn~$rst$surf $fg" + "dotfiles    $mut" + "backed up first$rst$surf")
+                        $rLines.Add("  $mut=$rst$surf $fg" + "your files  $mut" + "not touched$rst$surf")
+                        $rLines.Add("")
+                        $rLines.Add("  $fgB" + "Detected$rst$surf")
+                        $rLines.Add("")
+                        $rLines.Add("  $mut" + "distro    $fg$firstEx$rst$surf")
+                        $rLines.Add("  $mut" + "version   $fg" + "WSL 2$rst$surf")
+
+                        $bn = $null
+                        if ($targetInto) {
+                            $bn = @{ Level = "warn"; Line1 = "Umbra can't undo changes inside $firstEx."; Line2 = "Back up first: "; Line2Info = "wsl --export $firstEx $firstEx.tar" }
+                        }
+                        $out = Build-ChromeFrame $pal $lay "PowerShell 7" "2/5" 1 5 ("DISTRO " + $G_DOT + " " + $selT.Label.ToUpperInvariant()) $lLines.ToArray() "main" ("IN " + $firstEx) $rLines.ToArray() $bn @(@("up/dn","move"),@("enter","choose"),@("esc","back"),@("q","quit")) $wslVer $frame
+                        [Console]::Write($out)
+                    } elseif ($screen -eq "name") {
+                        $rules = Test-DistroNameRules $customName $InstalledDistros
+                        $sugg = Get-SuggestedDistroName $selT.Id $InstalledDistros
+                        $invalid = ($nameErr -ne "") -or $rules.Taken -or ($customName -ne "" -and -not $rules.Valid)
+                        $bCol = if ($invalid) { $errC } else { $acc }
+                        $boxW = [Math]::Min(38, [Math]::Max(20, $lay.LW - 8))
+                        $shown = $customName
+                        if ($shown.Length -gt ($boxW - 4)) { $shown = $shown.Substring($shown.Length - ($boxW - 4)) }
+                        $boxPad = " " * [Math]::Max(0, $boxW - 4 - $shown.Length)
+
+                        $lLines = [System.Collections.Generic.List[string]]::new()
+                        $lLines.Add("")
+                        $lLines.Add("  $fgB" + "Name the new $($selT.Label) distro$rst$surf")
+                        $lLines.Add("  $mut" + "You use this name with wsl -d. It is set once and kept.$rst$surf")
+                        $lLines.Add("")
+                        $lLines.Add("  $fg" + "Distro name$rst$surf")
+                        $lLines.Add("  $bCol$R_TL" + (([string]$L_HZ) * ($boxW - 2)) + "$R_TR$rst$surf")
+                        $lLines.Add("  $bCol$L_VT$rst$surf $fg$shown$acc" + "_$surf$boxPad$bCol$L_VT$rst$surf")
+                        $lLines.Add("  $bCol$R_BL" + (([string]$L_HZ) * ($boxW - 2)) + "$R_BR$rst$surf")
+                        if ($nameErr) {
+                            $lLines.Add("  $errC$G_ERR $nameErr$rst$surf")
+                        } elseif ($rules.Taken) {
+                            $lLines.Add("  $errC$G_ERR $customName already exists. Pick another, or esc.$rst$surf")
+                        } else {
+                            $lLines.Add("")
+                        }
+                        $lLines.Add("")
+                        $lLines.Add("  $mut" + "Suggested $inf$sugg  $acc" + "tab $mut" + "to use it$rst$surf")
+
+                        $rLines = [System.Collections.Generic.List[string]]::new()
+                        $rLines.Add("")
+                        $rLines.Add("  $mut" + "Checked as you type$rst$surf")
+                        $rLines.Add("")
+                        $c1 = if ($rules.CharsOk) { "$ok$G_OK $mut" } else { "$errC$G_ERR $fg" }
+                        $c2 = if ($rules.StartOk) { "$ok$G_OK $mut" } else { "$errC$G_ERR $fg" }
+                        $c3 = if ($rules.UniqueOk) { "$ok$G_OK $mut" } else { "$errC$G_ERR $fg" }
+                        $rLines.Add("  ${c1}letters, digits, . - _ only$rst$surf")
+                        $rLines.Add("  ${c2}starts with a letter or digit$rst$surf")
+                        $rLines.Add("  ${c3}not an existing distro$rst$surf")
+                        $rLines.Add("")
+                        $rLines.Add("  $fgB" + "Existing distros$rst$surf")
+                        $rLines.Add("")
+                        foreach ($ex in $InstalledDistros) {
+                            $exCol = if ($ex -ieq $customName.Trim()) { $errC } else { $fg }
+                            $rLines.Add("  $mut$G_DOT $exCol$ex$rst$surf")
+                        }
+                        $out = Build-ChromeFrame $pal $lay "PowerShell 7" "2/5" 1 5 ("DISTRO " + $G_DOT + " NEW " + $selT.Label.ToUpperInvariant()) $lLines.ToArray() "main" "RULES" $rLines.ToArray() $null @(@("tab","use suggestion"),@("enter","continue"),@("esc","back"),@("q","quit")) $wslVer $frame
+                        [Console]::Write($out)
+                    } elseif ($screen -eq "review") {
+                        $finalName = if ($selT.Id -eq "powershell") { "PowerShell 7" } elseif ($firstEx -and $targetInto) { $firstEx } elseif ($customName.Trim()) { $customName.Trim() } else { Resolve-OnlineWslDistro $selT.Id }
+                        $distroAction = if ($selT.Id -eq "powershell") { "Native PowerShell 7" } elseif ($firstEx -and $targetInto) { "Install into $finalName" } else { "Create $finalName" }
+                        $nextCmd = "install.ps1 -Distro $($selT.Id)"
+                        if ($selT.Id -ne "powershell" -and -not ($firstEx -and $targetInto)) { $nextCmd += " -Name $finalName" }
+                        $nextCmd += " -Theme $tk"
+
+                        $lLines = [System.Collections.Generic.List[string]]::new()
+                        $lLines.Add("")
+                        $lLines.Add("  $fgB" + "Review your answers$rst$surf")
+                        $lLines.Add("")
+                        $lLines.Add("  $acc" + "WINDOWS$rst$surf")
+                        $lLines.Add("  $mut" + "Distro    $fgB$distroAction$rst$surf")
+                        if ($selT.Id -eq "powershell") {
+                            $psSelCnt = @($psCatalog | Where-Object { $psTicks[$_.Id] }).Count
+                            $lLines.Add("  $mut" + "Tools     $fg$psSelCnt of $($psCatalog.Count) selected$rst$surf")
+                        }
+                        $lLines.Add("  $mut" + "Theme     $fg$tk$rst$surf")
+                        $lLines.Add("  $mut" + "Terminal  $fg" + $(if ($NoTerminalMode) { "skipped" } else { "Nerd Font + Umbra profile" }) + "$rst$surf")
+                        $lLines.Add("")
+                        if ($selT.Id -ne "powershell") {
+                            $lLines.Add("  $acc" + "HANDOFF$rst$surf")
+                            $lLines.Add("  $ok$G_OK $fg" + "same window, same theme$rst$surf")
+                            $lLines.Add("  $mut$G_SKIP no passwords or tokens are carried$rst$surf")
+                            $lLines.Add("")
+                        }
+                        $lLines.Add("  $mut" + "Next time$rst$surf")
+                        $lLines.Add("  $inf$nextCmd$rst$surf")
+                        $lLines.Add("")
+                        $b0 = if ($reviewBtn -eq 0) { "$acc$G_ARR $ESC[1;38;2;$($pal.BgRGB);48;2;$($pal.AccRGB)m [ Install ] $rst$surf" } else { "  $mut[ Install ]$rst$surf" }
+                        $b1 = if ($reviewBtn -eq 1) { "$acc$G_ARR $ESC[1;38;2;$($pal.BgRGB);48;2;$($pal.AccRGB)m [ Dry run ] $rst$surf" } else { "  $mut[ Dry run ]$rst$surf" }
+                        $b2 = if ($reviewBtn -eq 2) { "$acc$G_ARR $ESC[1;38;2;$($pal.BgRGB);48;2;$($pal.AccRGB)m [ Back ] $rst$surf" } else { "  $mut[ Back ]$rst$surf" }
+                        $lLines.Add("  $b0  $b1  $b2")
+
+                        $rLines = [System.Collections.Generic.List[string]]::new()
+                        $rIn = $lay.RW - 2
+                        $rInH = $lay.PanelH - 2
+                        $logo = Get-ResponsiveTargetLogo $selT.Id $rIn ($rInH - 4)
+                        $logoRgb = switch ($selT.Id) { "ubuntu" { "233;84;32" } "fedora" { "81;162;218" } "arch" { "23;147;209" } default { $pal.InfoRGB } }
+                        $logoCol = if ($NoColor) { "" } else { "$ESC[1;38;2;${logoRgb}m" }
+                        $maxLW = 0; foreach ($ll in $logo) { if ($ll.Length -gt $maxLW) { $maxLW = $ll.Length } }
+                        $bPad = " " * [Math]::Max(1, [Math]::Floor(($rIn - $maxLW) / 2))
+                        foreach ($ll in $logo) { $rLines.Add("$bPad$logoCol$ll$rst$surf") }
+                        $rLines.Add("")
+                        $cap = "$($selT.Label) $G_DOT $finalName"
+                        $cPad = " " * [Math]::Max(1, [Math]::Floor(($rIn - $cap.Length) / 2))
+                        $rLines.Add("$cPad$fgB$cap$rst$surf")
+                        $sub = if ($selT.Id -eq "powershell") { "native Windows shell" } elseif ($firstEx -and $targetInto) { "in-place update" } else { "new WSL 2 distro" }
+                        $sPad = " " * [Math]::Max(1, [Math]::Floor(($rIn - $sub.Length) / 2))
+                        $rLines.Add("$sPad$mut$sub$rst$surf")
+                        $rCentered = Center-Vertical $rLines.ToArray() $rInH
+
+                        $bn = @{ Level = "info"; Line1 = "Nothing has changed on this machine yet." }
+                        $revRail = if ($selT.Id -eq "powershell") { @("Target","Tools","Review") } else { $null }
+                        $revIdx  = if ($selT.Id -eq "powershell") { 2 } else { 4 }
+                        $revLbl  = if ($selT.Id -eq "powershell") { "3/3" } else { "5/5" }
+                        $out = Build-ChromeFrame $pal $lay ("PowerShell 7 -> " + $selT.Label) $revLbl $revIdx 5 "REVIEW" $lLines.ToArray() "main" "TARGET" $rCentered $bn @(@("left/rt","button"),@("enter","start"),@("t","theme ($tk)"),@("esc","back"),@("q","quit")) $wslVer $frame $revRail ($selT.Id -ne "powershell")
+                        [Console]::Write($out)
+                    }
                     $dirty = $false
                 }
 
-                # Non-blocking poll loop: reacts instantly to terminal resize AND animates Corona border.
+                # On-demand 120 ms tick: runs during Hero cover or brief screen transition, never wastes CPU at rest.
                 if (-not [Console]::KeyAvailable) {
                     Start-Sleep -Milliseconds 35
-                    if ($lastAnim.ElapsedMilliseconds -ge 160) {
+                    if (-not $NoMotion -and ($screen -eq "hero" -or $transFrames -gt 0) -and $lastAnim.ElapsedMilliseconds -ge 120) {
                         $frame++
+                        if ($transFrames -gt 0) { $transFrames-- }
                         $lastAnim.Restart()
                         $dirty = $true
                     }
@@ -694,27 +1349,47 @@ function Invoke-UmbraWindowsInstaller {
                 }
 
                 $k = [Console]::ReadKey($true)
+                $transFrames = 0
                 $dirty = $true
+                $selT = $targets[$cur]
+                $exList = @(if ($selT.Id -eq "powershell") {
+                    if ($PsStatus.Installed) { $PsStatus.Label }
+                } else {
+                    Find-ExistingDistros $selT.Id $InstalledDistros
+                })
+                $firstEx = if ($exList.Count -gt 0) { [string]$exList[0] } else { "" }
+
                 if ($screen -eq "hero") {
                     switch ($k.Key) {
-                        "Enter"    { $screen = "target"; [Console]::Write("$ESC[2J") }
-                        "Spacebar" { $screen = "target"; [Console]::Write("$ESC[2J") }
+                        "Enter"    { $screen = "distro"; $transFrames = 3; [Console]::Write("$ESC[2J") }
+                        "Spacebar" { $screen = "distro"; $transFrames = 3; [Console]::Write("$ESC[2J") }
                         "Escape"   { return $null }
                         default {
-                            switch ($k.KeyChar) {
-                                't' { $themeIdx = ($themeIdx + 1) % $themes.Count }
-                                'T' { $themeIdx = ($themeIdx + 1) % $themes.Count }
-                                'q' { return $null }
-                                'Q' { return $null }
-                            }
+                            if ($k.KeyChar -eq 't' -or $k.KeyChar -eq 'T') { $themeIdx = ($themeIdx + 1) % $themes.Count }
+                            elseif ($k.KeyChar -eq 'q' -or $k.KeyChar -eq 'Q') { return $null }
                         }
                     }
-                } else {
+                } elseif ($screen -eq "distro") {
                     switch ($k.Key) {
                         "UpArrow"   { $cur = [Math]::Max(0, $cur - 1) }
                         "DownArrow" { $cur = [Math]::Min($targets.Count - 1, $cur + 1) }
-                        "Enter"     { return @{ Target = $targets[$cur].Id; Theme = $themes[$themeIdx] } }
                         "Escape"    { $screen = "hero"; [Console]::Write("$ESC[2J") }
+                        "Enter" {
+                            $targetInto = $true
+                            $customName = Get-SuggestedDistroName $selT.Id $InstalledDistros
+                            $nameErr = ""
+                            if ($selT.Id -eq "powershell") {
+                                $screen = "pstools"
+                            } elseif ($firstEx -and $WslCaps.SupportsName) {
+                                $screen = "target"
+                            } elseif (-not $firstEx -and $WslCaps.SupportsName) {
+                                $screen = "name"
+                            } else {
+                                $screen = "review"
+                            }
+                            $transFrames = 3
+                            [Console]::Write("$ESC[2J")
+                        }
                         default {
                             switch ($k.KeyChar) {
                                 'k' { $cur = [Math]::Max(0, $cur - 1) }
@@ -730,11 +1405,210 @@ function Invoke-UmbraWindowsInstaller {
                             }
                         }
                     }
+                } elseif ($screen -eq "pstools") {
+                    $tRows = Build-PsTreeRows $psCatalog $psTicks $psOpen $psFilter
+                    if ($psFiltering) {
+                        switch ($k.Key) {
+                            "Escape"    { $psFiltering = $false; $psFilter = ""; $psCur = 0 }
+                            "Enter"     { $psFiltering = $false }
+                            "Backspace" { if ($psFilter.Length -gt 0) { $psFilter = $psFilter.Substring(0, $psFilter.Length - 1); $psCur = 0 } }
+                            "UpArrow"   { $psCur = [Math]::Max(0, $psCur - 1) }
+                            "DownArrow" { $psCur = [Math]::Min([Math]::Max(0, $tRows.Count - 1), $psCur + 1) }
+                            "Spacebar"  {
+                                if ($psCur -ge 0 -and $psCur -lt $tRows.Count -and -not $tRows[$psCur].IsCat) {
+                                    $tid = $tRows[$psCur].Tool.Id
+                                    $psTicks[$tid] = -not [bool]$psTicks[$tid]
+                                }
+                            }
+                            default {
+                                if ($k.KeyChar -ge ' ' -and $k.KeyChar -le '~') { $psFilter += $k.KeyChar; $psCur = 0 }
+                            }
+                        }
+                    } else {
+                        switch ($k.Key) {
+                            "UpArrow"    { $psCur = [Math]::Max(0, $psCur - 1) }
+                            "DownArrow"  { $psCur = [Math]::Min([Math]::Max(0, $tRows.Count - 1), $psCur + 1) }
+                            "LeftArrow"  {
+                                if ($psCur -ge 0 -and $psCur -lt $tRows.Count) {
+                                    $cr = $tRows[$psCur]
+                                    if ($cr.IsCat) { $psOpen[$cr.Cat] = $false }
+                                    else {
+                                        for ($j = $psCur - 1; $j -ge 0; $j--) {
+                                            if ($tRows[$j].IsCat -and $tRows[$j].Cat -eq $cr.Cat) { $psCur = $j; break }
+                                        }
+                                    }
+                                }
+                            }
+                            "RightArrow" {
+                                if ($psCur -ge 0 -and $psCur -lt $tRows.Count -and $tRows[$psCur].IsCat) {
+                                    $psOpen[$tRows[$psCur].Cat] = $true
+                                }
+                            }
+                            "Spacebar"   {
+                                if ($psCur -ge 0 -and $psCur -lt $tRows.Count) {
+                                    $cr = $tRows[$psCur]
+                                    if ($cr.IsCat) {
+                                        $allOn = ($cr.OnCnt -eq $cr.Total)
+                                        foreach ($it in $psCatalog) { if ($it.Cat -eq $cr.Cat) { $psTicks[$it.Id] = -not $allOn } }
+                                    } else {
+                                        $psTicks[$cr.Tool.Id] = -not [bool]$psTicks[$cr.Tool.Id]
+                                    }
+                                }
+                            }
+                            "Escape"     { $screen = "distro"; $transFrames = 3; [Console]::Write("$ESC[2J") }
+                            "Enter"      { $screen = "review"; $transFrames = 3; [Console]::Write("$ESC[2J") }
+                            default {
+                                switch ($k.KeyChar) {
+                                    'k' { $psCur = [Math]::Max(0, $psCur - 1) }
+                                    'j' { $psCur = [Math]::Min([Math]::Max(0, $tRows.Count - 1), $psCur + 1) }
+                                    'h' { if ($psCur -lt $tRows.Count -and $tRows[$psCur].IsCat) { $psOpen[$tRows[$psCur].Cat] = $false } }
+                                    'l' { if ($psCur -lt $tRows.Count -and $tRows[$psCur].IsCat) { $psOpen[$tRows[$psCur].Cat] = $true } }
+                                    '/' { $psFiltering = $true; $psCur = 0 }
+                                    'a' { foreach ($it in $psCatalog) { $psTicks[$it.Id] = $true } }
+                                    'n' { foreach ($it in $psCatalog) { $psTicks[$it.Id] = ($it.Id -eq "git") } }
+                                    'r' { foreach ($it in $psCatalog) { $psTicks[$it.Id] = [bool]$it.Default } }
+                                    't' { $themeIdx = ($themeIdx + 1) % $themes.Count }
+                                    'T' { $themeIdx = ($themeIdx + 1) % $themes.Count }
+                                    'q' { return $null }
+                                    'Q' { return $null }
+                                }
+                            }
+                        }
+                    }
+                } elseif ($screen -eq "target") {
+                    switch ($k.Key) {
+                        "UpArrow"   { $targetInto = -not $targetInto }
+                        "DownArrow" { $targetInto = -not $targetInto }
+                        "Escape"    { $screen = "distro"; $transFrames = 3; [Console]::Write("$ESC[2J") }
+                        "Enter" {
+                            if ($targetInto) { $screen = "review" } else { $screen = "name" }
+                            $transFrames = 3
+                            [Console]::Write("$ESC[2J")
+                        }
+                        default {
+                            if ($k.KeyChar -eq 'j' -or $k.KeyChar -eq 'k') { $targetInto = -not $targetInto }
+                            elseif ($k.KeyChar -eq 't' -or $k.KeyChar -eq 'T') { $themeIdx = ($themeIdx + 1) % $themes.Count }
+                            elseif ($k.KeyChar -eq 'q' -or $k.KeyChar -eq 'Q') { return $null }
+                        }
+                    }
+                } elseif ($screen -eq "name") {
+                    switch ($k.Key) {
+                        "Escape" {
+                            $screen = if ($firstEx) { "target" } else { "distro" }
+                            $transFrames = 3
+                            [Console]::Write("$ESC[2J")
+                        }
+                        "Tab" {
+                            $customName = Get-SuggestedDistroName $selT.Id $InstalledDistros
+                            $nameErr = ""
+                        }
+                        "Backspace" {
+                            if ($customName.Length -gt 0) { $customName = $customName.Substring(0, $customName.Length - 1) }
+                            $nameErr = ""
+                        }
+                        "Enter" {
+                            $r = Test-DistroNameRules $customName $InstalledDistros
+                            if (-not $r.Valid) {
+                                $nameErr = if ($r.Taken) { "$customName already exists. Pick another name, or esc." } else { "Use letters, digits, . - _ starting with a letter or digit." }
+                            } else {
+                                $nameErr = ""
+                                $screen = "review"
+                                $transFrames = 3
+                                [Console]::Write("$ESC[2J")
+                            }
+                        }
+                        default {
+                            if ($k.KeyChar -ge ' ' -and $k.KeyChar -le '~') {
+                                $customName += $k.KeyChar
+                                $nameErr = ""
+                            }
+                        }
+                    }
+                } elseif ($screen -eq "review") {
+                    switch ($k.Key) {
+                        "LeftArrow"  { $reviewBtn = [Math]::Max(0, $reviewBtn - 1) }
+                        "RightArrow" { $reviewBtn = [Math]::Min(2, $reviewBtn + 1) }
+                        "Escape" {
+                            $screen = if ($selT.Id -eq "powershell") { "pstools" } elseif ($firstEx -and $targetInto) { "target" } elseif ($WslCaps.SupportsName) { "name" } else { "distro" }
+                            $transFrames = 3
+                            [Console]::Write("$ESC[2J")
+                        }
+                        "Enter" {
+                            if ($reviewBtn -eq 2) {
+                                $screen = if ($selT.Id -eq "powershell") { "pstools" } else { "distro" }
+                                $transFrames = 3; [Console]::Write("$ESC[2J")
+                            } else {
+                                $chosenName = if ($selT.Id -eq "powershell") { "" } elseif ($firstEx -and $targetInto) { $firstEx } elseif ($customName.Trim()) { $customName.Trim() } else { "" }
+                                $chosenMode = if ($firstEx -and $targetInto) { "into" } else { "new" }
+                                $chosenPsTools = @()
+                                if ($selT.Id -eq "powershell") {
+                                    $chosenPsTools = @($psCatalog | Where-Object { $psTicks[$_.Id] } | ForEach-Object { $_.Id })
+                                }
+                                return @{
+                                    Target  = $selT.Id
+                                    Theme   = $themes[$themeIdx]
+                                    Name    = $chosenName
+                                    Mode    = $chosenMode
+                                    DryRun  = ($reviewBtn -eq 1)
+                                    PsTools = $chosenPsTools
+                                }
+                            }
+                        }
+                        default {
+                            if ($k.KeyChar -eq 'h') { $reviewBtn = [Math]::Max(0, $reviewBtn - 1) }
+                            elseif ($k.KeyChar -eq 'l') { $reviewBtn = [Math]::Min(2, $reviewBtn + 1) }
+                            elseif ($k.KeyChar -eq 't' -or $k.KeyChar -eq 'T') { $themeIdx = ($themeIdx + 1) % $themes.Count }
+                            elseif ($k.KeyChar -eq 'q' -or $k.KeyChar -eq 'Q') { return $null }
+                        }
+                    }
                 }
             }
         } finally {
             [Console]::Write($leaveAlt)
         }
+    }
+
+    # Paints a calm bg-colored handoff curtain to the main buffer right before wsl.exe launches,
+    # eliminating PowerShell scrollback flash between Windows and Linux TUI frames.
+    function Write-HandoffCurtain([string]$ThemeKey, [string]$DistroName) {
+        if ($NoColor -or -not [Environment]::UserInteractive -or [Console]::IsOutputRedirected) { return }
+        $pal = $Palettes[$ThemeKey]
+        $W = [Math]::Max(60, [Console]::WindowWidth)
+        $H = [Math]::Max(20, [Console]::WindowHeight)
+        $lay = Get-Layout $W $H
+        $surf = "$ESC[48;2;$($pal.SurfRGB)m"
+        $fgB = "$ESC[1;38;2;$($pal.FgRGB)m"
+        $mut = "$ESC[38;2;$($pal.MutedRGB)m"
+        $ok = "$ESC[1;38;2;$($pal.OkRGB)m"
+        $inf = "$ESC[38;2;$($pal.InfoRGB)m"
+        $acc = "$ESC[1;38;2;$($pal.AccRGB)m"
+        $rst = "$ESC[0m"
+
+        $lLines = @(
+            ""
+            "  $fgB" + "Handing off to Linux$rst$surf"
+            "  $mut" + "Windows is ready. Umbra continues inside $DistroName, in this same window.$rst$surf"
+            ""
+            "  $ok$G_OK  $fgB" + "Windows phases$rst$surf"
+            "     $mut" + "WSL on $G_DOT distro $G_DOT terminal$rst$surf"
+            "  $ok$G_OK  $fgB" + "Prepare $DistroName$rst$surf"
+            "     $inf" + "wsl.exe -d $DistroName$rst$surf"
+            "  $inf$G_RUN  $fgB" + "Relaunch in $DistroName$rst$surf"
+            "     $mut" + "same window, same theme$rst$surf"
+        )
+        $rLines = @(
+            ""
+            "  $fgB" + "PowerShell 7$rst$surf"
+            "      $acc$H_VT$rst$surf"
+            "      $acc$G_DN$rst$surf"
+            "  $inf$DistroName$rst$surf"
+            ""
+            "  $ok$G_OK $mut" + "distro, theme, terminal$rst$surf"
+            "  $ok$G_OK $mut" + "colour profile$rst$surf"
+            "  $mut$G_SKIP passwords and tokens: never carried$rst$surf"
+        )
+        $frameStr = Build-ChromeFrame $pal $lay ("PowerShell 7 -> " + $DistroName) "handoff" 5 5 "HANDOFF" $lLines "main" "CARRIED OVER" $rLines $null @(@("ctrl+c","stop after this step")) "about a minute" 0
+        [Console]::Write("$ESC[2J$ESC[H$frameStr$ESC[H")
     }
 
     function Deploy-WindowsTerminalFragment([string]$ProfileName, [string]$Commandline, [string]$ThemeKey) {
@@ -781,11 +1655,12 @@ function Invoke-UmbraWindowsInstaller {
             )
         }
         $json = $doc | ConvertTo-Json -Depth 10
-        if ($DryRun) {
+        if ($DryRunMode) {
             Write-Host "  [dry-run] would write Windows Terminal fragment: $fragPath ($ProfileName, $schemeName)"
             return
         }
         Write-Utf8NoBom $fragPath ($json + "`n")
+        Write-RunLog "terminal" "ok" "fragment written: $fragPath"
         Write-Host "  [ok] Windows Terminal fragment written: $fragPath" -ForegroundColor Green
     }
 
@@ -794,19 +1669,24 @@ function Invoke-UmbraWindowsInstaller {
         if (-not $wg) {
             throw "umbra: winget is required to install $Label ($Id) but was not found on PATH."
         }
-        if ($DryRun) {
+        if ($DryRunMode) {
             Write-Host "  [dry-run] winget install --id $Id --exact --source winget --silent"
             return
         }
         Write-Host "  Installing $Label ($Id) via winget..." -ForegroundColor Cyan
+        Write-RunLog "winget" "start" "installing $Id"
         & $wg.Source install --id $Id --exact --source winget --silent --accept-package-agreements --accept-source-agreements
         if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne -1978335189) {
+            Write-RunLog "winget" "fail" "$Id exited $LASTEXITCODE"
             throw "umbra: winget install $Id exited with code $LASTEXITCODE"
         }
+        Write-RunLog "winget" "ok" "$Id installed"
         Refresh-SessionPath
     }
 
-    function Run-PowerShell7Target([string]$ThemeKey) {
+    function Run-PowerShell7Target([string]$ThemeKey, [string[]]$SelectedTools = @()) {
+        Initialize-RunLog
+        Write-RunLog "powershell" "start" "theme=$ThemeKey tools=$($SelectedTools.Count)"
         Write-Host "`n=== Umbra PowerShell 7 Setup (Native Windows) ===" -ForegroundColor Cyan
         $pwshCmd = Get-Command pwsh.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
         if (-not $pwshCmd) {
@@ -826,7 +1706,7 @@ function Invoke-UmbraWindowsInstaller {
             $repoDir = $PSScriptRoot
         } else {
             $repoDir = Join-Path $env:LOCALAPPDATA "umbra\repo"
-            if ($DryRun) {
+            if ($DryRunMode) {
                 Write-Host "  [dry-run] would clone/update https://github.com/$Repo.git -> $repoDir"
             } elseif (Test-Path -LiteralPath (Join-Path $repoDir ".git")) {
                 Write-Host "  Updating local Umbra repo at $repoDir..." -ForegroundColor Cyan
@@ -840,67 +1720,84 @@ function Invoke-UmbraWindowsInstaller {
         }
 
         $bootstrap = Join-Path $repoDir "config\powershell\bootstrap.ps1"
-        if ($DryRun) {
-            Write-Host "  [dry-run] would run: pwsh -NoProfile -File `"$bootstrap`" (theme=$ThemeKey)"
+        if ($DryRunMode) {
+            $tInfo = if ($SelectedTools -and $SelectedTools.Count -gt 0) { " tools=$($SelectedTools -join ',')" } else { "" }
+            Write-Host "  [dry-run] would run: pwsh -NoProfile -File `"$bootstrap`" (theme=$ThemeKey$tInfo)"
             return
         }
         if (-not $pwshCmd) {
             throw "umbra: pwsh.exe was not found after installation; open a new terminal and re-run."
         }
         $bootArgs = @("-NoProfile", "-File", $bootstrap)
-        if ($NoTerminal) { $bootArgs += "-SkipTerminalPatch" }
+        if ($NoTerminalMode) { $bootArgs += "-SkipTerminalPatch" }
+        if ($SelectedTools -and $SelectedTools.Count -gt 0) {
+            $bootArgs += "-Tools"
+            $bootArgs += ($SelectedTools -join ",")
+        }
         & $pwshCmd.Source @bootArgs
         if ($LASTEXITCODE -ne 0) {
+            Write-RunLog "powershell" "fail" "bootstrap exited $LASTEXITCODE"
             throw "umbra: PowerShell bootstrap exited with code $LASTEXITCODE"
         }
+        Write-RunLog "powershell" "ok" "PowerShell 7 setup complete"
         Write-Host "`nUmbra PowerShell 7 is ready! Open a new PowerShell 7 tab in Windows Terminal." -ForegroundColor Green
+        if ($script:RunLogPath) { Write-Host "  Log: $($script:RunLogPath)" -ForegroundColor DarkGray }
     }
 
-    function Run-WslTarget([string]$Family, [string]$ThemeKey, [string[]]$InstalledDistros) {
+    function Run-WslTarget([string]$Family, [string]$ThemeKey, [string]$RequestedName, [string]$RequestedMode, [string[]]$InstalledDistros) {
+        Initialize-RunLog
+        Write-RunLog "windows" "start" "family=$Family theme=$ThemeKey name=$RequestedName mode=$RequestedMode"
         Write-Host "`n=== Umbra WSL2 Setup ($Family / $ThemeKey) ===" -ForegroundColor Cyan
         if (-not (Test-WslEnabled)) {
-            if ($DryRun) {
+            if ($DryRunMode) {
                 Write-Host "  [dry-run] WSL is off: would run elevated wsl.exe --install --no-distribution and request restart"
                 return
             }
             Write-Host "  WSL is currently disabled. Launching elevated WSL installer..." -ForegroundColor Yellow
             $proc = Start-Process -FilePath "wsl.exe" -ArgumentList "--install", "--no-distribution" -Verb RunAs -Wait -PassThru
             if ($proc.ExitCode -ne 0) {
+                Write-RunLog "wsl_enable" "fail" "exit $($proc.ExitCode)"
                 throw "umbra: wsl.exe --install --no-distribution exited with code $($proc.ExitCode)"
             }
+            Write-RunLog "wsl_enable" "ok" "restart required"
             Write-Host "`nRestart Windows; after signing back in, re-run the Umbra one-liner to finish WSL setup." -ForegroundColor Yellow
             return
         }
 
         $onlineId = Resolve-OnlineWslDistro $Family
-        $existing = Find-ExistingDistro $Family $InstalledDistros
-        $distroName = if ($env:UMBRA_DISTRO) { $env:UMBRA_DISTRO } elseif ($existing) { $existing } else { $onlineId }
+        $exList = Find-ExistingDistros $Family $InstalledDistros
+        $existing = if ($exList.Count -gt 0) { $exList[0] } else { $null }
+        $distroName = if ($RequestedName) { $RequestedName } elseif ($env:UMBRA_DISTRO) { $env:UMBRA_DISTRO } elseif ($existing -and $RequestedMode -ne "new") { $existing } else { $onlineId }
 
         $needInstall = -not ($InstalledDistros -contains $distroName)
         if ($needInstall) {
-            if ($DryRun) {
+            if ($DryRunMode) {
                 Write-Host "  [dry-run] would install WSL distro: wsl.exe --install $onlineId --name $distroName --no-launch"
             } else {
                 Write-Host "  Installing WSL2 distro '$distroName' ($onlineId)..." -ForegroundColor Cyan
+                Write-RunLog "distro_install" "start" "$onlineId -> $distroName"
                 & wsl.exe --install $onlineId --name $distroName --no-launch
                 if ($LASTEXITCODE -ne 0) {
                     & wsl.exe --install -d $onlineId --no-launch
                     if ($LASTEXITCODE -ne 0) {
+                        Write-RunLog "distro_install" "fail" "$onlineId exited $LASTEXITCODE"
                         throw "umbra: wsl.exe --install $onlineId exited with code $LASTEXITCODE"
                     }
                     $distroName = $onlineId
                 }
+                Write-RunLog "distro_install" "ok" "$distroName installed"
             }
         } else {
+            Write-RunLog "distro_install" "skipped" "reusing $distroName"
             Write-Host "  [ok] Reusing existing WSL2 distro: $distroName" -ForegroundColor Green
         }
 
-        if (-not $NoTerminal) {
+        if (-not $NoTerminalMode) {
             Deploy-WindowsTerminalFragment ("Umbra - " + $distroName) ("wsl.exe -d " + $distroName + " --cd ~") $ThemeKey
         }
 
         $installShUrl = "https://raw.githubusercontent.com/$Repo/main/install.sh"
-        $envPrefix = ""
+        $envPrefix = "UMBRA_FROM_WINDOWS='1' UMBRA_DISTRO_NAME='$distroName' "
         if ($env:UMBRA_REPO) { $envPrefix += "UMBRA_REPO='$($env:UMBRA_REPO)' " }
         if ($env:UMBRA_VERSION) { $envPrefix += "UMBRA_VERSION='$($env:UMBRA_VERSION)' " }
         if ($env:UMBRA_RELEASE_URL) {
@@ -916,48 +1813,72 @@ function Invoke-UmbraWindowsInstaller {
         }
         $handoff = "set -e; ${prep}curl -fsSL '$installShUrl' -o /tmp/umbra-install.sh; trap 'rm -f /tmp/umbra-install.sh' EXIT; ${envPrefix}bash /tmp/umbra-install.sh setup --theme '$ThemeKey'"
 
-        if ($DryRun) {
+        if ($DryRunMode) {
             Write-Host "  [dry-run] would launch Linux Corona TUI inside WSL '$distroName':"
             Write-Host "  [dry-run] wsl.exe -d $distroName -u root --exec /bin/sh -c `"$handoff`""
             return
         }
 
-        Write-Host "  Handing off to Umbra Linux Corona TUI inside '$distroName'..." -ForegroundColor Cyan
-        & wsl.exe -d $distroName -u root --exec /bin/sh -c $handoff
-        if ($LASTEXITCODE -eq 130) {
-            Write-Host "`nExiting Umbra without changes." -ForegroundColor DarkGray
+        Write-RunLog "handoff" "start" "launching inside $distroName"
+        Write-HandoffCurtain $ThemeKey $distroName
+        try {
+            & wsl.exe -d $distroName -u root --exec /bin/sh -c $handoff
+            $wslCode = $LASTEXITCODE
+        } finally {
+            if (-not $NoColor -and [Environment]::UserInteractive -and -not [Console]::IsOutputRedirected) {
+                [Console]::Write("$ESC]111$BEL$ESC[0m")
+            }
+        }
+        if ($wslCode -eq 130) {
+            Write-RunLog "handoff" "skipped" "user exited (130)"
+            if (-not $NoColor -and [Environment]::UserInteractive -and -not [Console]::IsOutputRedirected) {
+                [Console]::Write("$ESC[2J$ESC[H")
+            }
+            Write-Host "Exiting Umbra without changes." -ForegroundColor DarkGray
             return
         }
-        if ($LASTEXITCODE -ne 0) {
-            throw "umbra: WSL setup inside '$distroName' exited with code $LASTEXITCODE"
+        if ($wslCode -ne 0) {
+            Write-RunLog "handoff" "fail" "exit $wslCode"
+            Write-Host ""
+            throw "umbra: WSL setup inside '$distroName' exited with code $wslCode"
         }
+        Write-RunLog "handoff" "ok" "completed inside $distroName"
     }
 
     $installedDistros = Get-InstalledWslDistros
-    $chosenTarget = if ($env:UMBRA_TARGET) { $env:UMBRA_TARGET.ToLowerInvariant() } else { "" }
-    $chosenTheme = if ($env:UMBRA_THEME) { $env:UMBRA_THEME.ToLowerInvariant() } else { "umbra" }
+    $wslCaps = Get-WslCapabilities
+    $psStatus = Get-UmbraPowerShellStatus
+    $chosenTarget = if ($ParamDistro) { $ParamDistro.ToLowerInvariant() } elseif ($env:UMBRA_TARGET) { $env:UMBRA_TARGET.ToLowerInvariant() } else { "" }
+    $chosenName = if ($ParamName) { $ParamName.Trim() } elseif ($env:UMBRA_DISTRO) { $env:UMBRA_DISTRO.Trim() } else { "" }
+    $chosenMode = if ($chosenName) { "new" } else { "auto" }
+    $chosenTheme = if ($ParamTheme) { $ParamTheme.ToLowerInvariant() } elseif ($env:UMBRA_THEME) { $env:UMBRA_THEME.ToLowerInvariant() } else { "umbra" }
+    $chosenPsTools = @()
     if (-not $Palettes.ContainsKey($chosenTheme)) { $chosenTheme = "umbra" }
 
     if (-not $chosenTarget) {
         if (-not [Environment]::UserInteractive -or [Console]::IsInputRedirected) {
-            throw "umbra: non-interactive session; set `$env:UMBRA_TARGET = 'powershell'|'arch'|'ubuntu'|'fedora'."
+            throw "umbra: non-interactive session; pass -Distro or set `$env:UMBRA_TARGET = 'powershell'|'arch'|'ubuntu'|'fedora'."
         }
-        $pick = Show-UmbraPicker $installedDistros
+        $pick = Show-UmbraWizard $installedDistros $wslCaps $psStatus $chosenTheme
         if ($null -eq $pick) {
             Write-Host "Umbra setup cancelled." -ForegroundColor DarkGray
             return
         }
         $chosenTarget = $pick.Target
         $chosenTheme = $pick.Theme
+        if ($pick.Name) { $chosenName = $pick.Name }
+        if ($pick.Mode) { $chosenMode = $pick.Mode }
+        if ($pick.DryRun) { $DryRunMode = $true }
+        if ($pick.PsTools) { $chosenPsTools = $pick.PsTools }
     }
 
     switch ($chosenTarget) {
-        "powershell" { Run-PowerShell7Target $chosenTheme }
-        "arch"       { Run-WslTarget "arch"   $chosenTheme $installedDistros }
-        "ubuntu"     { Run-WslTarget "ubuntu" $chosenTheme $installedDistros }
-        "fedora"     { Run-WslTarget "fedora" $chosenTheme $installedDistros }
-        default      { throw "umbra: unknown UMBRA_TARGET '$chosenTarget' (expected powershell, arch, ubuntu, or fedora)" }
+        "powershell" { Run-PowerShell7Target $chosenTheme $chosenPsTools }
+        "arch"       { Run-WslTarget "arch"   $chosenTheme $chosenName $chosenMode $installedDistros }
+        "ubuntu"     { Run-WslTarget "ubuntu" $chosenTheme $chosenName $chosenMode $installedDistros }
+        "fedora"     { Run-WslTarget "fedora" $chosenTheme $chosenName $chosenMode $installedDistros }
+        default      { throw "umbra: unknown target '$chosenTarget' (expected powershell, arch, ubuntu, or fedora)" }
     }
 }
 
-Invoke-UmbraWindowsInstaller -ForwardArgs $args
+Invoke-UmbraWindowsInstaller -ParamDistro $Distro -ParamName $Name -ParamTheme $Theme -ParamNoTerminal ([bool]$NoTerminal) -ParamDryRun ([bool]$DryRun)

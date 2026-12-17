@@ -15,6 +15,7 @@ import (
 	"github.com/robert-rocker/umbra/pkg/umbra"
 	"github.com/robert-rocker/umbra/pkg/umbra/runtime"
 	"github.com/robert-rocker/umbra/tui/internal/i18n"
+	"github.com/robert-rocker/umbra/tui/internal/palette"
 	"github.com/robert-rocker/umbra/tui/internal/wizard"
 )
 
@@ -93,6 +94,8 @@ func run() int {
 	resume := flag.Bool("resume", false, "setup: skip the stages the last run finished (on Windows: continue after the restart)")
 	modeFlag := flag.String("mode", "", "setup: personal or work, for an environment with no Mode yet")
 	themeFlag := flag.String("theme", "", "setup: the theme the Theme screen opens on (umbra, void or lux)")
+	fromWindows := flag.Bool("from-windows", false, "setup: mark this Linux run as resumed from the Windows setup handoff")
+	distroName := flag.String("distro-name", "", "setup: WSL distro name carried from Windows setup")
 	until := flag.String("until", "", "setup: the last stage to run")
 	winManifest := flag.String("windows-manifest", "", "setup on Windows: the absolute path of umbra.exe's --manifest, saved for the handoff after a restart (umbra.exe passes it)")
 	flag.CommandLine.Parse(args) //nolint:errcheck // ExitOnError
@@ -134,17 +137,25 @@ func run() int {
 			return 2
 		}
 	}
+	resumedFromWin := *fromWindows || os.Getenv("UMBRA_FROM_WINDOWS") == "1"
+	resolvedDistro := *distroName
+	if resolvedDistro == "" {
+		resolvedDistro = os.Getenv("UMBRA_DISTRO_NAME")
+	}
 	m := wizard.New(wizard.Config{
-		Engine:       eng,
-		Lang:         i18n.Detect(os.Getenv),
-		DryRun:       *dryRun,
-		SkipPackages: *skipPackages,
-		SkipTools:    *skipTools,
-		Resume:       *resume,
-		Until:        umbra.StageName(*until),
-		Mode:         mode,
-		Theme:        theme,
-
+		Engine:          eng,
+		Lang:            i18n.Detect(os.Getenv),
+		DryRun:          *dryRun,
+		SkipPackages:    *skipPackages,
+		SkipTools:       *skipTools,
+		Resume:          *resume,
+		Until:           umbra.StageName(*until),
+		Mode:            mode,
+		Theme:           theme,
+		FromWindows:     resumedFromWin,
+		DistroName:      resolvedDistro,
+		ColorProfile:    palette.DetectProfile(os.Getenv),
+		Version:         version,
 		WindowsManifest: *winManifest,
 	})
 
@@ -167,6 +178,9 @@ func run() int {
 	res := finalModel.(wizard.Model)
 	if !res.Aborted() && res.Err() != nil {
 		fmt.Fprintf(os.Stderr, "umbra-tui: %v\n", res.Err())
+	}
+	if res.ExitCode() == 0 && res.WantsCurtain() {
+		res.WriteCurtain(os.Stdout)
 	}
 	// 130 quit, 1 failed, 10 (Windows) restart pending, 0 done: umbra.exe then hands off.
 	return res.ExitCode()

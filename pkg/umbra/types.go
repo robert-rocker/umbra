@@ -265,6 +265,7 @@ type SetupReport struct {
 	OK       bool          `json:"ok"`
 	Doctor   *DoctorReport `json:"doctor,omitempty"`
 	Pending  []string      `json:"pending,omitempty"`
+	LogPath  string        `json:"log_path,omitempty"`
 }
 
 // SetupChange is one planned difference; Kind is add, remove or change.
@@ -311,19 +312,25 @@ type SetupCatalog struct {
 }
 
 // DistroOption is one distro family the Windows setup offers: Online is the wsl.exe name Pick
-// resolves ("" while WSL is off, when the online list cannot be read) and Existing is true when
-// that distro is already installed.
+// resolves ("" while WSL is off, when the online list cannot be read) and Existing lists every
+// installed distro of that family in `wsl --list --quiet` order.
 type DistroOption struct {
-	Family   string `json:"family"`
-	Online   string `json:"online"`
-	Existing bool   `json:"existing"`
-	Label    string `json:"label"`
+	Family   string   `json:"family"`
+	Online   string   `json:"online"`
+	Existing []string `json:"existing,omitempty"`
+	Label    string   `json:"label"`
 }
+
+// HasExisting reports whether at least one distro of this family is installed.
+func (d DistroOption) HasExisting() bool { return len(d.Existing) > 0 }
 
 // WindowsState is what the Windows setup screens start from.
 type WindowsState struct {
-	WSLEnabled bool           `json:"wsl_enabled"`
-	Distros    []DistroOption `json:"distros"`
+	WSLEnabled           bool           `json:"wsl_enabled"`
+	WSLVersion           string         `json:"wsl_version,omitempty"`
+	SupportsNamedInstall bool           `json:"supports_named_install,omitempty"`
+	AllInstalled         []string       `json:"all_installed,omitempty"`
+	Distros              []DistroOption `json:"distros"`
 	// Theme is the saved theme, or ThemeUmbra.
 	Theme ThemeVariant `json:"theme"`
 	// Resuming is true when a restart was pending: setup continues where it stopped.
@@ -340,9 +347,11 @@ type WindowsState struct {
 // WindowsManifest is what a person chose for the Windows phases. Terminal (the font and the
 // Windows Terminal fragment) is on by default: callers set it true unless asked not to.
 type WindowsManifest struct {
-	Family   string       `json:"family"`
-	Theme    ThemeVariant `json:"theme"`
-	Terminal bool         `json:"terminal"`
+	Family     string       `json:"family"`
+	DistroName string       `json:"distro_name,omitempty"`
+	DistroMode string       `json:"distro_mode,omitempty"` // "into" | "new"
+	Theme      ThemeVariant `json:"theme"`
+	Terminal   bool         `json:"terminal"`
 	// ManifestPath is the absolute path of `umbra setup --manifest` (never its password): it is
 	// saved, so the handoff after a restart can still copy the manifest into the distro.
 	ManifestPath string `json:"manifest_path,omitempty"`
@@ -367,6 +376,7 @@ type WindowsReport struct {
 	// FontReason says why Font is the fallback face (the pinned font was not installed).
 	FontReason string   `json:"font_reason,omitempty"`
 	Hints      []string `json:"hints,omitempty"`
+	LogPath    string   `json:"log_path,omitempty"`
 }
 
 // Environment describes the detected host machine state.

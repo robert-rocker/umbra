@@ -1,12 +1,13 @@
-// Package palette provides Lip Gloss v2 styles, edge-to-edge full-canvas painting,
-// animated flowing Corona gradient borders, wordmark light-sweep, and progress bars
-// for Umbra's three color variants (umbra, void, lux), matching brand/tokens/umbra.json
+// Package palette provides Lip Gloss v2 styles, pure color mixing, truecolor/ANSI-16/none
+// color profiles, the 6-level status language, flowing Corona and counter-flowing Tide panel
+// borders, wordmark light-sweep, and progress bars matching brand/tokens/umbra.json
 // (ADR 0025, ADR 0050).
 package palette
 
 import (
 	"fmt"
 	"math"
+	"os"
 	"strconv"
 	"strings"
 
@@ -19,9 +20,83 @@ const ShineFrames = 20
 
 const shineHalf = 2
 
-// Styles holds the resolved Lip Gloss styles and raw hex tokens for one theme variant.
+// ColorProfile describes the terminal's color capability.
+type ColorProfile string
+
+const (
+	ProfileTrueColor ColorProfile = "truecolor"
+	ProfileANSI16    ColorProfile = "ansi16"
+	ProfileNone      ColorProfile = "none"
+)
+
+// DetectProfile resolves the active color profile from environment variables.
+func DetectProfile(getenv func(string) string) ColorProfile {
+	if getenv == nil {
+		return ProfileTrueColor
+	}
+	if forced := strings.ToLower(strings.TrimSpace(getenv("UMBRA_COLOR_PROFILE"))); forced != "" {
+		switch forced {
+		case "none", "no-color":
+			return ProfileNone
+		case "ansi16", "16":
+			return ProfileANSI16
+		case "truecolor", "24bit":
+			return ProfileTrueColor
+		}
+	}
+	if getenv("NO_COLOR") != "" || strings.EqualFold(strings.TrimSpace(getenv("TERM")), "dumb") {
+		return ProfileNone
+	}
+	ct := strings.ToLower(strings.TrimSpace(getenv("COLORTERM")))
+	if strings.Contains(ct, "truecolor") || strings.Contains(ct, "24bit") || getenv("WT_SESSION") != "" {
+		return ProfileTrueColor
+	}
+	term := strings.ToLower(strings.TrimSpace(getenv("TERM")))
+	if term == "ansi" || term == "vt100" || term == "linux" {
+		return ProfileANSI16
+	}
+	return ProfileTrueColor
+}
+
+// StatusLevel enumerates the 6-level Umbra status language.
+type StatusLevel string
+
+const (
+	StatusOK    StatusLevel = "ok"
+	StatusInfo  StatusLevel = "info"
+	StatusWarn  StatusLevel = "warn"
+	StatusError StatusLevel = "error"
+	StatusRun   StatusLevel = "run"
+	StatusSkip  StatusLevel = "skip"
+)
+
+type statusSpec struct {
+	glyph string
+	word  string
+}
+
+var statusTable = map[StatusLevel]statusSpec{
+	StatusOK:    {glyph: "✓", word: "DONE"},
+	StatusInfo:  {glyph: "i", word: "NOTE"},
+	StatusWarn:  {glyph: "!", word: "CHECK"},
+	StatusError: {glyph: "✕", word: "FAILED"},
+	StatusRun:   {glyph: "◐", word: "RUNNING"},
+	StatusSkip:  {glyph: "–", word: "UNCHANGED"},
+}
+
+// PanelKind selects the border geometry and gradient direction for a panel.
+type PanelKind int
+
+const (
+	PanelMain  PanelKind = iota // heavy border, flowing Corona gradient
+	PanelSide                   // light border, counter-flowing Tide gradient
+	PanelError                  // heavy border, solid error role
+)
+
+// Styles holds the resolved Lip Gloss styles and raw hex tokens for one theme variant and profile.
 type Styles struct {
 	Variant    umbra.ThemeVariant
+	Profile    ColorProfile
 	Bg         string
 	Surface    string
 	Border     string
@@ -58,8 +133,16 @@ type Styles struct {
 	Badge      lipgloss.Style
 }
 
-// For builds Lip Gloss v2 styles for the requested Umbra theme variant.
+// For builds Lip Gloss v2 styles for the requested Umbra theme variant using the detected profile.
 func For(v umbra.ThemeVariant) Styles {
+	return ForProfile(v, DetectProfile(os.Getenv))
+}
+
+// ForProfile builds Lip Gloss v2 styles for a specific theme variant and color profile.
+func ForProfile(v umbra.ThemeVariant, prof ColorProfile) Styles {
+	if prof == "" {
+		prof = ProfileTrueColor
+	}
 	var bg, surface, border, fg, fgMuted, accent, accent2, info, warn, okCol, errCol, link string
 	var corona [3]string
 
@@ -85,62 +168,317 @@ func For(v umbra.ThemeVariant) Styles {
 		corona = [3]string{"#8F73FF", "#FF4FAE", "#FFC857"}
 	}
 
-	bgC := lipgloss.Color(bg)
-	surfC := lipgloss.Color(surface)
-	borderC := lipgloss.Color(border)
-	fgC := lipgloss.Color(fg)
-	mutedC := lipgloss.Color(fgMuted)
-	accentC := lipgloss.Color(accent)
-	accent2C := lipgloss.Color(accent2)
+	if prof == ProfileANSI16 {
+		if v == umbra.ThemeLux {
+			accent, accent2, info = "#A626A4", "#C0168C", "#0184BC"
+			okCol, warn, errCol, link = "#50A14F", "#986801", "#E45649", "#4078F2"
+			fgMuted, border, surface = "#696C77", "#A0A1A7", bg
+		} else {
+			accent, accent2, info = "#C678DD", "#FF79C6", "#56B6C2"
+			okCol, warn, errCol, link = "#98C379", "#E5C07B", "#E06C75", "#61AFEF"
+			fgMuted, border, surface = "#7F848E", "#5C6370", bg
+		}
+		corona = [3]string{accent, accent, accent}
+	}
 
-	return Styles{
-		Variant:    v,
-		Bg:         bg,
-		Surface:    surface,
-		Border:     border,
-		Fg:         fg,
-		FgMuted:    fgMuted,
-		Accent:     accent,
-		Accent2:    accent2,
-		Info:       info,
-		WarnHex:    warn,
-		OKCol:      okCol,
-		ErrCol:     errCol,
-		Link:       link,
-		CoronaHex:  corona,
-		Canvas:     lipgloss.NewStyle().Background(bgC).Foreground(fgC),
-		SurfaceBg:  lipgloss.NewStyle().Background(surfC).Foreground(fgC),
-		Card: lipgloss.NewStyle().
-			Border(lipgloss.RoundedBorder()).
-			BorderForeground(borderC).
-			Background(surfC).
-			Foreground(fgC).
-			Padding(0, 1),
-		Title:      lipgloss.NewStyle().Bold(true).Foreground(accentC).Background(surfC),
-		Subtitle:   lipgloss.NewStyle().Foreground(mutedC).Background(bgC),
-		Selected:   lipgloss.NewStyle().Bold(true).Foreground(accent2C).Background(borderC),
-		SelectedBg: lipgloss.NewStyle().Foreground(fgC).Background(borderC),
-		Normal:     lipgloss.NewStyle().Foreground(fgC).Background(surfC),
-		Muted:      lipgloss.NewStyle().Foreground(mutedC).Background(surfC),
-		InfoStyle:  lipgloss.NewStyle().Foreground(lipgloss.Color(info)).Background(surfC),
-		OK:         lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color(okCol)).Background(surfC),
-		Warn:       lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color(warn)).Background(surfC),
-		Error:      lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color(errCol)).Background(surfC),
-		LinkStyle:  lipgloss.NewStyle().Foreground(lipgloss.Color(link)).Background(surfC),
-		StepOn:     lipgloss.NewStyle().Bold(true).Foreground(accent2C).Background(bgC),
-		StepDone:   lipgloss.NewStyle().Foreground(lipgloss.Color(okCol)).Background(bgC),
-		StepOff:    lipgloss.NewStyle().Foreground(mutedC).Background(bgC),
-		Rule:       lipgloss.NewStyle().Foreground(borderC).Background(bgC),
-		FooterKey:  lipgloss.NewStyle().Bold(true).Foreground(accentC).Background(bgC),
-		FooterDesc: lipgloss.NewStyle().Foreground(mutedC).Background(bgC),
-		Badge:      lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color(info)).Background(borderC).Padding(0, 1),
+	st := Styles{
+		Variant:   v,
+		Profile:   prof,
+		Bg:        bg,
+		Surface:   surface,
+		Border:    border,
+		Fg:        fg,
+		FgMuted:   fgMuted,
+		Accent:    accent,
+		Accent2:   accent2,
+		Info:      info,
+		WarnHex:   warn,
+		OKCol:     okCol,
+		ErrCol:    errCol,
+		Link:      link,
+		CoronaHex: corona,
+	}
+	return st.buildLipgloss()
+}
+
+func (st Styles) buildLipgloss() Styles {
+	if st.Profile == ProfileNone {
+		plain := lipgloss.NewStyle()
+		bold := lipgloss.NewStyle().Bold(true)
+		st.Canvas = plain
+		st.SurfaceBg = plain
+		st.Card = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Padding(0, 1)
+		st.Title = bold
+		st.Subtitle = plain
+		st.Selected = bold
+		st.SelectedBg = bold
+		st.Normal = plain
+		st.Muted = plain
+		st.InfoStyle = plain
+		st.OK = bold
+		st.Warn = bold
+		st.Error = bold
+		st.LinkStyle = plain.Underline(true)
+		st.StepOn = bold
+		st.StepDone = plain
+		st.StepOff = plain
+		st.Rule = plain
+		st.FooterKey = bold
+		st.FooterDesc = plain
+		st.Badge = bold
+		return st
+	}
+
+	bgC := lipgloss.Color(st.Bg)
+	surfC := lipgloss.Color(st.Surface)
+	borderC := lipgloss.Color(st.Border)
+	fgC := lipgloss.Color(st.Fg)
+	mutedC := lipgloss.Color(st.FgMuted)
+	accentC := lipgloss.Color(st.Accent)
+
+	st.Canvas = lipgloss.NewStyle().Background(bgC).Foreground(fgC)
+	st.SurfaceBg = lipgloss.NewStyle().Background(surfC).Foreground(fgC)
+	st.Card = lipgloss.NewStyle().
+		Border(lipgloss.RoundedBorder()).
+		BorderForeground(borderC).
+		Background(surfC).
+		Foreground(fgC).
+		Padding(0, 1)
+	st.Title = lipgloss.NewStyle().Bold(true).Foreground(fgC).Background(surfC)
+	st.Subtitle = lipgloss.NewStyle().Foreground(mutedC).Background(bgC)
+	st.Selected = lipgloss.NewStyle().Bold(true).Foreground(accentC).Background(surfC)
+	st.SelectedBg = lipgloss.NewStyle().Foreground(fgC).Background(borderC)
+	st.Normal = lipgloss.NewStyle().Foreground(fgC).Background(surfC)
+	st.Muted = lipgloss.NewStyle().Foreground(mutedC).Background(surfC)
+	st.InfoStyle = lipgloss.NewStyle().Foreground(lipgloss.Color(st.Info)).Background(surfC)
+	st.OK = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color(st.OKCol)).Background(surfC)
+	st.Warn = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color(st.WarnHex)).Background(surfC)
+	st.Error = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color(st.ErrCol)).Background(surfC)
+	st.LinkStyle = lipgloss.NewStyle().Foreground(lipgloss.Color(st.Link)).Background(surfC)
+	st.StepOn = lipgloss.NewStyle().Bold(true).Foreground(fgC).Background(bgC)
+	st.StepDone = lipgloss.NewStyle().Foreground(lipgloss.Color(st.OKCol)).Background(bgC)
+	st.StepOff = lipgloss.NewStyle().Foreground(mutedC).Background(bgC)
+	st.Rule = lipgloss.NewStyle().Foreground(borderC).Background(bgC)
+	st.FooterKey = lipgloss.NewStyle().Bold(true).Foreground(accentC).Background(surfC)
+	st.FooterDesc = lipgloss.NewStyle().Foreground(mutedC).Background(surfC)
+	st.Badge = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color(st.Info)).Background(borderC).Padding(0, 1)
+	return st
+}
+
+// Mix blends hex color a toward hex color b by factor f in [0, 1].
+// It is a pure helper so no hex math or literals exist outside package palette.
+func Mix(a, b string, f float64) string {
+	if f <= 0 {
+		return a
+	}
+	if f >= 1 {
+		return b
+	}
+	ca := parseHex(a)
+	cb := parseHex(b)
+	rgb := lerpRGB(ca, cb, f)
+	return fmt.Sprintf("#%02X%02X%02X", rgb[0], rgb[1], rgb[2])
+}
+
+// Blend returns a copy of st whose foreground and accent colors are interpolated from st.Bg
+// by factor alpha in [0, 1] (used for the 3-frame screen-change transition).
+func (st Styles) Blend(alpha float64) Styles {
+	if st.Profile == ProfileNone || alpha >= 1 {
+		return st
+	}
+	if alpha < 0 {
+		alpha = 0
+	}
+	out := st
+	out.Surface = Mix(st.Bg, st.Surface, alpha)
+	out.Border = Mix(st.Bg, st.Border, alpha)
+	out.Fg = Mix(st.Bg, st.Fg, alpha)
+	out.FgMuted = Mix(st.Bg, st.FgMuted, alpha)
+	out.Accent = Mix(st.Bg, st.Accent, alpha)
+	out.Accent2 = Mix(st.Bg, st.Accent2, alpha)
+	out.Info = Mix(st.Bg, st.Info, alpha)
+	out.WarnHex = Mix(st.Bg, st.WarnHex, alpha)
+	out.OKCol = Mix(st.Bg, st.OKCol, alpha)
+	out.ErrCol = Mix(st.Bg, st.ErrCol, alpha)
+	out.Link = Mix(st.Bg, st.Link, alpha)
+	for i := range out.CoronaHex {
+		out.CoronaHex[i] = Mix(st.Bg, st.CoronaHex[i], alpha)
+	}
+	return out.buildLipgloss()
+}
+
+// Corona returns a color on the 3-stop cyclic Corona gradient for f in [0, 1).
+func (st Styles) Corona(f float64) string {
+	if st.Profile == ProfileNone {
+		return st.Fg
+	}
+	if st.Profile == ProfileANSI16 {
+		return st.Accent
+	}
+	f = math.Mod(math.Mod(f, 1)+1, 1)
+	s := f * 3
+	i := int(math.Floor(s))
+	return Mix(st.CoronaHex[i%3], st.CoronaHex[(i+1)%3], s-float64(i))
+}
+
+// Tide returns a color on the cooler counter-flowing side-panel gradient (info -> link -> accent
+// dimmed 40% toward border; info in ANSI-16; fg without color).
+func (st Styles) Tide(f float64) string {
+	if st.Profile == ProfileNone {
+		return st.Fg
+	}
+	if st.Profile == ProfileANSI16 {
+		return st.Info
+	}
+	stops := [3]string{st.Info, st.Link, st.Accent}
+	f = math.Mod(math.Mod(f, 1)+1, 1)
+	s := f * 3
+	i := int(math.Floor(s))
+	base := Mix(stops[i%3], stops[(i+1)%3], s-float64(i))
+	return Mix(base, st.Border, 0.4)
+}
+
+// RoleColor maps a semantic role name ("ok", "info", "warn", "error", "fgMuted", "accent", etc.)
+// to its resolved hex string for the active theme and color profile.
+func (st Styles) RoleColor(role string) string {
+	switch role {
+	case "ok":
+		return st.OKCol
+	case "info":
+		return st.Info
+	case "warn":
+		return st.WarnHex
+	case "error":
+		return st.ErrCol
+	case "accent":
+		return st.Accent
+	case "accent2":
+		return st.Accent2
+	case "link":
+		return st.Link
+	case "fgMuted":
+		return st.FgMuted
+	case "border":
+		return st.Border
+	case "surface":
+		return st.Surface
+	case "bg":
+		return st.Bg
+	default:
+		if strings.HasPrefix(role, "#") {
+			if st.Profile == ProfileNone {
+				return st.Fg
+			}
+			if st.Profile == ProfileANSI16 {
+				return st.Link
+			}
+			return role
+		}
+		return st.Fg
+	}
+}
+
+func (st Styles) levelRole(lv StatusLevel) string {
+	switch lv {
+	case StatusOK:
+		return "ok"
+	case StatusInfo, StatusRun:
+		return "info"
+	case StatusWarn:
+		return "warn"
+	case StatusError:
+		return "error"
+	default:
+		return "fgMuted"
+	}
+}
+
+// Style returns a Lip Gloss style with foreground role and background role (empty uses surface).
+func (st Styles) Style(fgRole, bgRole string, bold bool) lipgloss.Style {
+	s := lipgloss.NewStyle()
+	if bold {
+		s = s.Bold(true)
+	}
+	if st.Profile == ProfileNone {
+		return s
+	}
+	if fgRole != "" {
+		s = s.Foreground(lipgloss.Color(st.RoleColor(fgRole)))
+	}
+	if bgRole != "" {
+		s = s.Background(lipgloss.Color(st.RoleColor(bgRole)))
+	}
+	return s
+}
+
+// StatusGlyph renders the status glyph (✓ i ! ✕ ◐ –) on the panel surface.
+func (st Styles) StatusGlyph(lv StatusLevel) string {
+	return st.StatusGlyphOn(lv, "surface")
+}
+
+// StatusGlyphOn renders the status glyph on the given background role ("surface" or "bg").
+func (st Styles) StatusGlyphOn(lv StatusLevel, bgRole string) string {
+	spec, ok := statusTable[lv]
+	if !ok {
+		spec = statusTable[StatusInfo]
+	}
+	return st.Style(st.levelRole(lv), bgRole, true).Render(spec.glyph)
+}
+
+// StatusChip renders the reversed status chip (e.g. " ✓ DONE ", " ! CHECK ", " ✕ FAILED "),
+// or bracketed text ("[! CHECK]") under ProfileNone.
+func (st Styles) StatusChip(lv StatusLevel) string {
+	spec, ok := statusTable[lv]
+	if !ok {
+		spec = statusTable[StatusInfo]
+	}
+	if st.Profile == ProfileNone {
+		return lipgloss.NewStyle().Bold(true).Render("[" + spec.glyph + " " + spec.word + "]")
+	}
+	fgHex := st.Bg
+	if st.Profile == ProfileANSI16 {
+		if st.Variant == umbra.ThemeLux {
+			fgHex = "#FFFFFF"
+		} else {
+			fgHex = "#000000"
+		}
+	}
+	bgHex := st.RoleColor(st.levelRole(lv))
+	return lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color(fgHex)).Background(lipgloss.Color(bgHex)).
+		Render(" " + spec.glyph + " " + spec.word + " ")
+}
+
+// BrandColor returns the brand accent hex for a distro/target family, keeping all hex tokens
+// inside package palette.
+func BrandColor(family string) string {
+	switch strings.ToLower(strings.TrimSpace(family)) {
+	case "ubuntu":
+		return "#E95420"
+	case "fedora":
+		return "#51A2DA"
+	case "arch":
+		return "#1793D1"
+	case "powershell":
+		return "#2BE4FF"
+	default:
+		return "#8F73FF"
 	}
 }
 
 // Panel draws a flush, zero-padding box of exact dimensions (w x h) with the title embedded
-// directly into the top border. When focused is true, the heavy border (┏━┓┃┗━┛) renders an
-// animated flowing Corona gradient driven by animFrame; unfocused panels use a crisp light border.
+// directly into the top border. Focused panels use PanelMain; unfocused panels use PanelSide.
 func (st Styles) Panel(title string, lines []string, w, h int, focused bool, animFrame int) string {
+	kind := PanelSide
+	if focused {
+		kind = PanelMain
+	}
+	return st.PanelKindBox(kind, title, lines, w, h, animFrame, true)
+}
+
+// PanelKindBox renders a panel with one of the three canonical border kinds:
+// PanelMain (heavy, flowing Corona), PanelSide (light, counter-flowing Tide), or PanelError
+// (heavy, solid error). Perimeter position runs clockwise from top-left, matching the mockup.
+func (st Styles) PanelKindBox(kind PanelKind, title string, lines []string, w, h int, animFrame int, motion bool) string {
 	if w < 10 {
 		w = 10
 	}
@@ -151,27 +489,44 @@ func (st Styles) Panel(title string, lines []string, w, h int, focused bool, ani
 	innerH := h - 2
 
 	tl, tr, bl, br, hz, vt := "┌", "┐", "└", "┘", "─", "│"
-	if focused {
+	if kind != PanelSide {
 		tl, tr, bl, br, hz, vt = "┏", "┓", "┗", "┛", "━", "┃"
 	}
 
-	bgC := lipgloss.Color(st.Bg)
-	surfC := lipgloss.Color(st.Surface)
-	borderColor := lipgloss.Color(st.Border)
-
-	paintBorder := func(x, y int, ch string) string {
-		if !focused {
-			return lipgloss.NewStyle().Foreground(borderColor).Background(bgC).Render(ch)
+	per := float64(max(1, 2*(w+h-2)))
+	borderColorAt := func(perimIdx int) string {
+		f := float64(perimIdx) / per
+		switch kind {
+		case PanelError:
+			return st.ErrCol
+		case PanelSide:
+			off := 0.0
+			if motion && st.Profile != ProfileNone {
+				off = -float64(animFrame) * 0.007
+			}
+			return st.Tide(f + off)
+		default:
+			off := 0.0
+			if motion && st.Profile != ProfileNone {
+				off = float64(animFrame) * 0.012
+			}
+			return st.Corona(f + off)
 		}
-		col := st.animatedBorderColor(x, y, w, h, animFrame)
-		return lipgloss.NewStyle().Foreground(lipgloss.Color(col)).Background(bgC).Render(ch)
+	}
+
+	paintBorder := func(perimIdx int, ch string) string {
+		if st.Profile == ProfileNone {
+			return ch
+		}
+		col := borderColorAt(perimIdx)
+		return lipgloss.NewStyle().Foreground(lipgloss.Color(col)).Background(lipgloss.Color(st.Bg)).Render(ch)
 	}
 
 	rows := make([]string, 0, h)
 
-	// Top border with inline title: ┏━ TITLE ━━━━━━━━━┓
+	// Top border with inline title at x+2: ┏━ TITLE ━━━━━━━━━┓
 	var top strings.Builder
-	top.WriteString(paintBorder(0, 0, tl))
+	top.WriteString(paintBorder(0, tl))
 	titleText := ""
 	if strings.TrimSpace(title) != "" {
 		titleText = " " + strings.TrimSpace(title) + " "
@@ -180,26 +535,28 @@ func (st Styles) Panel(title string, lines []string, w, h int, focused bool, ani
 			titleText = string(r[:max(0, innerW-3)]) + "… "
 		}
 	}
-	titleRunes := []rune(titleText)
-	titleStyle := lipgloss.NewStyle().Bold(focused).Foreground(lipgloss.Color(st.FgMuted)).Background(bgC)
-	if focused {
-		titleStyle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color(st.Accent)).Background(bgC)
+	titleFg := "fg"
+	titleBold := true
+	if kind == PanelSide {
+		titleFg = "fgMuted"
+		titleBold = false
 	}
+	titleStyle := st.Style(titleFg, "bg", titleBold)
 	x := 1
-	if len(titleRunes) > 0 && innerW >= 4 {
-		top.WriteString(paintBorder(x, 0, hz))
+	if titleText != "" && innerW >= 4 {
+		top.WriteString(paintBorder(x, hz))
 		x++
 		top.WriteString(titleStyle.Render(titleText))
 		x += lipgloss.Width(titleText)
 	}
 	for ; x <= innerW; x++ {
-		top.WriteString(paintBorder(x, 0, hz))
+		top.WriteString(paintBorder(x, hz))
 	}
-	top.WriteString(paintBorder(w-1, 0, tr))
+	top.WriteString(paintBorder(w-1, tr))
 	rows = append(rows, top.String())
 
-	// Body rows (exact innerH rows, exact innerW width on st.Surface, zero wasted padding).
-	padRow := lipgloss.NewStyle().Background(surfC).Foreground(lipgloss.Color(st.Fg))
+	// Body rows (exact innerH rows, exact innerW width on st.Surface).
+	padRow := st.SurfaceBg
 	for rowIdx := 0; rowIdx < innerH; rowIdx++ {
 		content := ""
 		if rowIdx < len(lines) {
@@ -211,50 +568,69 @@ func (st Styles) Panel(title string, lines []string, w, h int, focused bool, ani
 		} else if visW > innerW {
 			content = truncateVisible(content, innerW)
 		}
-		y := rowIdx + 1
-		rows = append(rows, paintBorder(0, y, vt)+content+paintBorder(w-1, y, vt))
+		rightIdx := w + rowIdx
+		leftIdx := 2*(w+h-2) - 1 - rowIdx
+		rows = append(rows, paintBorder(leftIdx, vt)+content+paintBorder(rightIdx, vt))
 	}
 
-	// Bottom border: ┗━━━━━━━━━━━━━┛
+	// Bottom border: ┗━━━━━━━━━━━━━┛ (clockwise indices run right-to-left).
 	var bot strings.Builder
-	bot.WriteString(paintBorder(0, h-1, bl))
+	botStart := w + innerH // bottom-right corner
+	bot.WriteString(paintBorder(botStart+w-1, bl))
 	for x := 1; x <= innerW; x++ {
-		bot.WriteString(paintBorder(x, h-1, hz))
+		bot.WriteString(paintBorder(botStart+(w-1-x), hz))
 	}
-	bot.WriteString(paintBorder(w-1, h-1, br))
+	bot.WriteString(paintBorder(botStart, br))
 	rows = append(rows, bot.String())
 
 	return strings.Join(rows, "\n")
 }
 
-// animatedBorderColor computes a smoothly flowing 3-stop Corona gradient along the perimeter.
-func (st Styles) animatedBorderColor(x, y, w, h, frame int) string {
-	nx := float64(x) / float64(max(1, w-1))
-	ny := float64(y) / float64(max(1, h-1))
-	phase := float64(frame%60) / 60.0
-	t := math.Mod(nx*0.65+ny*0.35+phase, 1.0)
-	if t > 0.5 {
-		t = (1.0 - t) * 2.0
-	} else {
-		t = t * 2.0
+// InputBox renders a 3-line rounded input box of exact width w on st.Surface.
+func (st Styles) InputBox(value string, w int, borderRole string, showCursor bool) []string {
+	if w < 8 {
+		w = 8
 	}
-	c0 := parseHex(st.CoronaHex[0])
-	c1 := parseHex(st.CoronaHex[1])
-	c2 := parseHex(st.CoronaHex[2])
-	var rgb [3]int
-	if t <= 0.5 {
-		rgb = lerpRGB(c0, c1, t*2)
-	} else {
-		rgb = lerpRGB(c1, c2, (t-0.5)*2)
+	inner := w - 2
+	bStyle := st.Style(borderRole, "surface", false)
+	top := bStyle.Render("╭" + strings.Repeat("─", inner) + "╮")
+	bot := bStyle.Render("╰" + strings.Repeat("─", inner) + "╯")
+
+	shown := value
+	maxVal := max(1, inner-3)
+	if r := []rune(shown); len(r) > maxVal {
+		shown = string(r[len(r)-maxVal:])
 	}
-	return fmt.Sprintf("#%02X%02X%02X", rgb[0], rgb[1], rgb[2])
+	cur := ""
+	curW := 0
+	if showCursor {
+		curW = 1
+		if st.Profile == ProfileNone {
+			cur = "▌"
+		} else {
+			cur = lipgloss.NewStyle().Foreground(lipgloss.Color(st.Bg)).Background(lipgloss.Color(st.Fg)).Render(" ")
+		}
+	}
+	padR := max(0, inner-1-lipgloss.Width(shown)-curW)
+	mid := bStyle.Render("│") +
+		st.SurfaceBg.Render(" ") +
+		st.Normal.Render(shown) +
+		cur +
+		st.SurfaceBg.Render(strings.Repeat(" ", padR)) +
+		bStyle.Render("│")
+	return []string{top, mid, bot}
 }
 
 // Sweep renders s with a corona light-sweep at frame (1..ShineFrames) moving left to right
-// over the header canvas background. Frame <= 0 or > ShineFrames renders still bold text.
+// over the given background role ("surface" or "bg"). Frame <= 0 or > ShineFrames renders still bold text.
 func (st Styles) Sweep(s string, frame int) string {
-	base := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color(st.Fg)).Background(lipgloss.Color(st.Bg))
-	if frame < 1 || frame > ShineFrames {
+	return st.SweepOn(s, frame, "surface")
+}
+
+// SweepOn renders s with a corona light-sweep over bgRole ("surface" or "bg").
+func (st Styles) SweepOn(s string, frame int, bgRole string) string {
+	base := st.Style("fg", bgRole, true)
+	if st.Profile == ProfileNone || frame < 1 || frame > ShineFrames {
 		return base.Render(s)
 	}
 	runes := []rune(s)
@@ -273,7 +649,12 @@ func (st Styles) Sweep(s string, frame int) string {
 			continue
 		}
 		c := band[shineHalf-d]
-		b.WriteString(lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color(c)).Background(lipgloss.Color(st.Bg)).Render(string(r)))
+		if d == 0 {
+			c = st.Info
+		} else if d == 1 {
+			c = st.Accent
+		}
+		b.WriteString(lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color(c)).Background(lipgloss.Color(st.RoleColor(bgRole))).Render(string(r)))
 	}
 	return b.String()
 }
@@ -282,14 +663,15 @@ func (st Styles) Sweep(s string, frame int) string {
 // When total > 0 it renders determinate fill (done/total); when total <= 0 it
 // renders an animated indeterminate corona pulse wave using pulseFrame.
 func (st Styles) ProgressBar(done, total, width, pulseFrame int) string {
+	return st.Bar(done, total, width, pulseFrame, true)
+}
+
+// Bar renders a progress bar on st.Surface. Without motion or under ProfileNone, determinate
+// bars use '#' and '.' as specified by the motion and no-color rules.
+func (st Styles) Bar(done, total, width, pulseFrame int, motion bool) string {
 	if width < 8 {
 		width = 8
 	}
-	surfC := lipgloss.Color(st.Surface)
-	trackStyle := lipgloss.NewStyle().Foreground(lipgloss.Color(st.Border)).Background(surfC)
-	cols := gradientSteps(st.CoronaHex, width)
-
-	var b strings.Builder
 	if total > 0 {
 		if done < 0 {
 			done = 0
@@ -298,9 +680,17 @@ func (st Styles) ProgressBar(done, total, width, pulseFrame int) string {
 			done = total
 		}
 		fill := width * done / total
+		if st.Profile == ProfileNone || !motion {
+			return st.Normal.Render(strings.Repeat("#", fill) + strings.Repeat(".", width-fill))
+		}
+		surfC := lipgloss.Color(st.Surface)
+		trackStyle := lipgloss.NewStyle().Foreground(lipgloss.Color(st.Border)).Background(surfC)
+		shift := float64(pulseFrame) * 0.015
+		var b strings.Builder
 		for i := 0; i < width; i++ {
 			if i < fill {
-				b.WriteString(lipgloss.NewStyle().Foreground(lipgloss.Color(cols[i])).Background(surfC).Render("█"))
+				col := st.Corona(float64(i)/float64(width)*0.66 + shift)
+				b.WriteString(lipgloss.NewStyle().Foreground(lipgloss.Color(col)).Background(surfC).Render("█"))
 			} else {
 				b.WriteString(trackStyle.Render("░"))
 			}
@@ -308,8 +698,16 @@ func (st Styles) ProgressBar(done, total, width, pulseFrame int) string {
 		return b.String()
 	}
 
+	if st.Profile == ProfileNone || !motion {
+		half := width / 2
+		return st.Normal.Render(strings.Repeat("#", half) + strings.Repeat(".", width-half))
+	}
+	surfC := lipgloss.Color(st.Surface)
+	trackStyle := lipgloss.NewStyle().Foreground(lipgloss.Color(st.Border)).Background(surfC)
+	cols := gradientSteps(st.CoronaHex, width)
 	segW := max(4, width/4)
 	head := pulseFrame % (width + segW)
+	var b strings.Builder
 	for i := 0; i < width; i++ {
 		if i >= head-segW && i < head {
 			b.WriteString(lipgloss.NewStyle().Foreground(lipgloss.Color(cols[i])).Background(surfC).Render("█"))
@@ -322,6 +720,9 @@ func (st Styles) ProgressBar(done, total, width, pulseFrame int) string {
 
 // Swatch renders a colored chip block (██) on the panel surface.
 func (st Styles) Swatch(hex string) string {
+	if st.Profile == ProfileNone {
+		return "[]"
+	}
 	return lipgloss.NewStyle().Foreground(lipgloss.Color(hex)).Background(lipgloss.Color(st.Surface)).Render("██")
 }
 
@@ -365,9 +766,18 @@ func parseHex(h string) [3]int {
 }
 
 func lerpRGB(a, b [3]int, t float64) [3]int {
+	clamp := func(v int) int {
+		if v < 0 {
+			return 0
+		}
+		if v > 255 {
+			return 255
+		}
+		return v
+	}
 	return [3]int{
-		a[0] + int(float64(b[0]-a[0])*t),
-		a[1] + int(float64(b[1]-a[1])*t),
-		a[2] + int(float64(b[2]-a[2])*t),
+		clamp(int(math.Round(float64(a[0]) + float64(b[0]-a[0])*t))),
+		clamp(int(math.Round(float64(a[1]) + float64(b[1]-a[1])*t))),
+		clamp(int(math.Round(float64(a[2]) + float64(b[2]-a[2])*t))),
 	}
 }

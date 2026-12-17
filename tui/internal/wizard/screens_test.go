@@ -175,7 +175,7 @@ func TestUserNameIsValidated(t *testing.T) {
 func TestToolsScreenWritesDeltasNotTheProfile(t *testing.T) {
 	m := boot(t, linuxEngine(false))
 	m = until(t, m, ScreenTools)
-	m = down(m, 1) // zellij (fzf, zellij, lazydocker, gh)
+	m = down(m, 3) // search, fzf, terminal, zellij
 	m = space(m)
 	m = enter(m)
 	if !slices.Equal(m.man.Tools.Remove, []string{"zellij"}) || m.man.Tools.Add != nil {
@@ -189,7 +189,7 @@ func TestToolsScreenWritesDeltasNotTheProfile(t *testing.T) {
 func TestToolsTickedOutsideTheProfileAreAdds(t *testing.T) {
 	m := boot(t, linuxEngine(false))
 	m = until(t, m, ScreenTools)
-	m = space(down(m, 2)) // lazydocker is full-only
+	m = space(down(m, 5)) // containers -> lazydocker (full-only)
 	m = enter(m)
 	if !slices.Equal(m.man.Tools.Add, []string{"lazydocker"}) || m.man.Tools.Remove != nil {
 		t.Fatalf("tools = %+v, want Add [lazydocker]", m.man.Tools)
@@ -201,11 +201,18 @@ func TestWorkModeHidesNonWorkSafeTools(t *testing.T) {
 	eng.mode = umbra.ModeWork
 	m := boot(t, eng)
 	m = until(t, m, ScreenTools)
-	if v := m.View().Content; strings.Contains(v, "lazydocker") || !strings.Contains(v, "zellij") {
-		t.Fatalf("work Mode tools screen:\n%s", v)
+	v := m.View().Content
+	if !strings.Contains(v, "locked · work mode") || !strings.Contains(v, "zellij") {
+		t.Fatalf("work Mode tools screen should lock non-work-safe tools:\n%s", v)
+	}
+	// Attempting to toggle locked lazydocker must not add it.
+	m = space(down(m, 5))
+	m = enter(m)
+	if slices.Contains(m.man.Tools.Add, "lazydocker") {
+		t.Fatalf("locked tool lazydocker was toggled on in work mode: %+v", m.man.Tools)
 	}
 	m = until(t, m, ScreenAITools)
-	v := m.View().Content
+	v = m.View().Content
 	if strings.Contains(v, "opencode") || !strings.Contains(v, "claude") {
 		t.Fatalf("work Mode AI screen shows opencode:\n%s", v)
 	}
@@ -335,8 +342,8 @@ func TestRerunPreloadsManifestAndReviewShowsDiff(t *testing.T) {
 		t.Fatalf("not preloaded: theme=%q shell=%q cursor=%d", m.Selection().Theme, m.man.Shell.Name, m.cur)
 	}
 	m = until(t, m, ScreenTools)
-	v := m.View().Content
-	if !strings.Contains(v, "[ ] zellij") || !strings.Contains(v, "[x] fzf") || !strings.Contains(v, "[x] lazydocker") {
+	v := plainText(m.View().Content)
+	if !strings.Contains(v, "[ ] zellij") || !strings.Contains(v, "[■] fzf") || !strings.Contains(v, "[■] lazydocker") {
 		t.Fatalf("tools not preloaded (full profile minus zellij):\n%s", v)
 	}
 	m = until(t, m, ScreenAITools)
@@ -599,7 +606,7 @@ func TestWorkRerunKeepsTheIdsTheModeHides(t *testing.T) {
 
 func TestEveryStringIsUsed(t *testing.T) {
 	src := ""
-	for _, f := range []string{"wizard.go", "screens.go", "screens_input.go", "screens_review.go", "run.go"} {
+	for _, f := range []string{"wizard.go", "screens.go", "screens_input.go", "screens_review.go", "screens_redesign.go", "chrome.go", "run.go"} {
 		b, err := os.ReadFile(f)
 		if err != nil {
 			t.Fatal(err)

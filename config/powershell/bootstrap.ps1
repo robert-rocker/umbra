@@ -12,7 +12,8 @@ param(
     [switch]$ForceCache,
     [switch]$CacheOnly,
     [switch]$SkipTerminalPatch,
-    [switch]$SkipGitConfig
+    [switch]$SkipGitConfig,
+    [string[]]$Tools = @()
 )
 
 $ErrorActionPreference = 'Stop'
@@ -32,6 +33,19 @@ if (-not (Test-Path -LiteralPath $ManifestPath)) {
     throw "packages.json not found at $ManifestPath"
 }
 $Manifest = Get-Content -LiteralPath $ManifestPath -Raw | ConvertFrom-Json
+
+# Optional -Tools filter (supports array or comma-separated string from install.ps1 TUI).
+$SelectedTools = $null
+if ($Tools -and $Tools.Count -gt 0) {
+    $SelectedTools = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($entry in $Tools) {
+        foreach ($part in ($entry -split ',')) {
+            $t = $part.Trim()
+            if ($t) { [void]$SelectedTools.Add($t) }
+        }
+    }
+    if ($SelectedTools.Count -eq 0) { $SelectedTools = $null }
+}
 
 $Summary = [System.Collections.Generic.List[pscustomobject]]::new()
 function Add-Summary([string]$Area, [string]$Item, [string]$Status, [string]$Detail = '') {
@@ -145,6 +159,10 @@ if (-not $CacheOnly) {
     }
 
     foreach ($pkg in $Manifest.winget) {
+        if ($SelectedTools -and -not $SelectedTools.Contains($pkg.name)) {
+            Add-Summary 'winget' $pkg.name 'skipped' 'not selected'
+            continue
+        }
         $hasId  = $installedWingetIds.Contains($pkg.id)
         $hasCmd = [bool](Get-Command $pkg.command -CommandType Application -ErrorAction SilentlyContinue)
         if ($hasId -or $hasCmd) {
@@ -192,6 +210,10 @@ if (-not $CacheOnly) {
 
     # --- PowerShell Gallery modules (PSResourceGet) ---
     foreach ($mod in $Manifest.psgallery) {
+        if ($SelectedTools -and -not $SelectedTools.Contains($mod.name)) {
+            Add-Summary 'psgallery' $mod.name 'skipped' 'not selected'
+            continue
+        }
         $existingMod = Get-Module -ListAvailable -Name $mod.name -ErrorAction SilentlyContinue | Select-Object -First 1
         if ($existingMod) {
             Add-Summary 'psgallery' $mod.name 'ok' "v$($existingMod.Version)"

@@ -54,8 +54,18 @@ func (w *winRunner) Run(_ context.Context, name string, args ...string) (string,
 				return "", errors.New("exit status 1")
 			}
 			return strings.Join(w.installed, "\n"), nil
+		case len(args) == 1 && args[0] == "--version":
+			if !w.wslOn {
+				return "", errors.New("exit status 1")
+			}
+			return "WSL version: 2.4.12.0\n", nil
+		case len(args) == 1 && args[0] == "--help":
+			return "    --name <DistroName>\n", nil
 		case len(args) == 3 && args[0] == "--install":
 			w.installed = append(w.installed, args[1])
+			return "", nil
+		case len(args) == 5 && args[0] == "--install" && args[2] == "--name":
+			w.installed = append(w.installed, args[3])
 			return "", nil
 		}
 	case "powershell.exe":
@@ -183,7 +193,7 @@ func TestWindowsSetupFreshMachine(t *testing.T) {
 		t.Fatalf("state = %+v", st)
 	}
 	for _, d := range st.Distros {
-		if d.Online != "" || d.Existing || d.Label == "" {
+		if d.Online != "" || d.HasExisting() || d.Label == "" {
 			t.Fatalf("distro option with WSL off = %+v", d)
 		}
 	}
@@ -297,15 +307,19 @@ func TestWindowsSetupUsesExistingDistro(t *testing.T) {
 		t.Fatalf("state = %+v", st)
 	}
 	want := []umbra.DistroOption{
-		{Family: "ubuntu", Online: "Ubuntu", Existing: true, Label: "Ubuntu LTS"}, // plain Ubuntu, from wsl --install
+		{Family: "ubuntu", Online: "Ubuntu-24.04", Existing: []string{"Ubuntu"}, Label: "Ubuntu LTS"},
 		{Family: "fedora", Online: "FedoraLinux-42", Label: "Fedora"},
 		{Family: "arch", Online: "archlinux", Label: "Arch Linux"},
 		{Family: "powershell", Label: "PowerShell 7"},
 	}
 	for i := range want {
-		if st.Distros[i] != want[i] {
-			t.Fatalf("distro %d = %+v", i, st.Distros[i])
+		if st.Distros[i].Family != want[i].Family || st.Distros[i].Online != want[i].Online ||
+			st.Distros[i].Label != want[i].Label || strings.Join(st.Distros[i].Existing, ",") != strings.Join(want[i].Existing, ",") {
+			t.Fatalf("distro %d = %+v, want %+v", i, st.Distros[i], want[i])
 		}
+	}
+	if !st.SupportsNamedInstall || st.WSLVersion != "2.4.12.0" {
+		t.Fatalf("wsl capabilities: supports=%v version=%q", st.SupportsNamedInstall, st.WSLVersion)
 	}
 	rep, err := f.eng.WindowsSetup(ubuntuManifest, nil)
 	if err != nil {
@@ -535,5 +549,57 @@ func TestWindowsSetupPowerShell(t *testing.T) {
 	st, err := f.eng.WindowsState()
 	if err != nil || !st.Ready || st.Distro != "powershell" {
 		t.Fatalf("state = %+v err=%v", st, err)
+	}
+}
+
+func TestWindowsSetupNamedDistroAndRunLog(t *testing.T) {
+	r := &winRunner{online: onlineList, wslOn: true, installed: []string{"archlinux"}}
+	f := newWinEngine(t, r, "")
+	rep, err := f.eng.WindowsSetup(umbra.WindowsManifest{
+		Family:     "arch",
+		DistroName: "umbra-arch",
+		DistroMode: "new",
+		Theme:      umbra.ThemeUmbra,
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Distro != "umbra-arch" {
+		t.Fatalf("distro = %q, want umbra-arch", rep.Distro)
+	}
+	if r.count("wsl.exe --install archlinux --name umbra-arch --no-launch") != 1 {
+		t.Fatalf("calls = %v", r.calls)
+	}
+	if rep.LogPath == "" {
+		t.Fatal("expected non-empty LogPath")
+	}
+	raw, err := os.ReadFile(rep.LogPath)
+	if err != nil || !strings.Contains(string(raw), "umbra-arch installed") {
+		t.Fatalf("log %s: err=%v content=%q", rep.LogPath, err, string(raw))
+	}
+}
+
+func TestWindowsStateDetectsExistingPowerShell(t *testing.T) {
+	r := &winRunner{online: onlineList, wslOn: true}
+	f := newWinEngine(t, r, "")
+	fragDir := filepath.Join(f.lad, "Microsoft", "Windows Terminal", "Fragments", "Umbra")
+	if err := os.MkdirAll(fragDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(fragDir, "umbra-powershell.json"), []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	st, err := f.eng.WindowsState()
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, d := range st.Distros {
+		if d.Family == "powershell" && d.HasExisting() {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("expected powershell target to be marked installed: %+v", st.Distros)
 	}
 }
