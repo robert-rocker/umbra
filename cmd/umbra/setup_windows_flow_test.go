@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/robert-rocker/umbra/internal/winsys"
 	"github.com/robert-rocker/umbra/internal/wsl"
 	"github.com/robert-rocker/umbra/pkg/umbra"
 	"github.com/robert-rocker/umbra/pkg/umbra/runtime"
@@ -44,10 +46,24 @@ type winCall struct {
 type winRig struct {
 	tuiArgv  []string
 	calls    []winCall
+	wslCalls []winCall
+	wslFn    func(name string, args ...string) (string, error)
 	manifest umbra.WindowsManifest
 	setupRan bool
 	eng      fakeWinEngine
 }
+
+type fakeWSLRunner struct{ r *winRig }
+
+func (f fakeWSLRunner) Run(_ context.Context, name string, args ...string) (string, error) {
+	f.r.wslCalls = append(f.r.wslCalls, winCall{name: name, args: args})
+	if f.r.wslFn != nil {
+		return f.r.wslFn(name, args...)
+	}
+	return "", nil
+}
+
+func (fakeWSLRunner) LookPath(string) bool { return true }
 
 func (r *winRig) factory() engineFactory {
 	r.eng.got, r.eng.setupRan = &r.manifest, &r.setupRan
@@ -60,10 +76,11 @@ func (r *winRig) factory() engineFactory {
 func stubWindows(t *testing.T, tty bool, tuiRC, linuxRC int, env map[string]string, version string) *winRig {
 	t.Helper()
 	r := &winRig{}
-	oldWin, oldTTY, oldLook, oldExe, oldExec, oldWinExec, oldEnv, oldVer := isWindows, ttyAvailable, lookPath, executable, execProgram, winExec, getenv, Version
+	oldWin, oldTTY, oldLook, oldExe, oldExec, oldWinExec, oldWSLRunner, oldEnv, oldVer := isWindows, ttyAvailable, lookPath, executable, execProgram, winExec, wslRunner, getenv, Version
 	t.Cleanup(func() {
-		isWindows, ttyAvailable, lookPath, executable, execProgram, winExec, getenv, Version = oldWin, oldTTY, oldLook, oldExe, oldExec, oldWinExec, oldEnv, oldVer
+		isWindows, ttyAvailable, lookPath, executable, execProgram, winExec, wslRunner, getenv, Version = oldWin, oldTTY, oldLook, oldExe, oldExec, oldWinExec, oldWSLRunner, oldEnv, oldVer
 	})
+	wslRunner = fakeWSLRunner{r: r}
 	isWindows = func() bool { return true }
 	ttyAvailable = func() bool { return tty }
 	executable = func() (string, error) { return "/nowhere/umbra.exe", nil }
@@ -631,5 +648,146 @@ func TestToWSLReleaseURL(t *testing.T) {
 	}
 	if got := toWSLReleaseURL("https://example.com/rel"); got != "https://example.com/rel" {
 		t.Fatalf("got %q", got)
+	}
+}
+
+func hasTerminateCall(calls []winCall, distro string) bool {
+	return slices.ContainsFunc(calls, func(c winCall) bool {
+		return c.name == "wsl.exe" && slices.Equal(c.args, []string{"--terminate", distro})
+	})
+}
+
+func TestWindowsSetupTerminatesAndRewritesFragmentOnSuccess(t *testing.T) {
+	lad := t.TempDir()
+	data, err := winsys.Fragment("archlinux", umbra.ThemeUmbra, "JetBrainsMono Nerd Font")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fragPath, err := winsys.WriteFragment(lad, data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := map[string]string{"LOCALAPPDATA": lad}
+	r := stubWindows(t, false, 0, 0, env, "v3.0.0")
+	r.eng.report = umbra.WindowsReport{Distro: "archlinux"}
+	r.wslFn = func(_ string, args ...string) (string, error) {
+		if slices.Contains(args, "/etc/wsl.conf") {
+			return "[boot]\nsystemd=true\n\n[user]\ndefault=rocker\n", nil
+		}
+		if slices.Contains(args, "id") && slices.Contains(args, "rocker") {
+			return "rocker\n", nil
+		}
+		return "", nil
+	}
+	var out, errBuf bytes.Buffer
+	if rc := run([]string{"setup", "--distro", "arch", "--json"}, &out, &errBuf, r.factory()); rc != 0 {
+		t.Fatalf("rc=%d stderr=%s", rc, errBuf.String())
+	}
+	if !hasTerminateCall(r.wslCalls, "archlinux") {
+		t.Fatalf("expected wsl.exe --terminate archlinux, got %+v", r.wslCalls)
+	}
+	noDoubleQuote(t, r.wslCalls)
+	noDoubleQuote(t, r.calls)
+	updated, err := os.ReadFile(fragPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(updated), `"wsl.exe -d archlinux -u rocker --cd ~"`) {
+		t.Fatalf("fragment not updated with -u rocker:\n%s", updated)
+	}
+	var got struct {
+		Windows   umbra.WindowsReport `json:"windows"`
+		LinuxExit *int                `json:"linux_exit"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &got); err != nil {
+		t.Fatalf("json=%s err=%v", out.String(), err)
+	}
+	foundPhase := false
+	for _, p := range got.Windows.Phases {
+		if p.Name == "distro_restart" && p.Status == "ok" {
+			foundPhase = true
+		}
+	}
+	if !foundPhase {
+		t.Fatalf("missing distro_restart ok phase: %+v", got.Windows.Phases)
+	}
+}
+
+func TestWindowsSetupDoesNotTerminateOnFailure(t *testing.T) {
+	for _, rc := range []int{1, 3, 130} {
+		lad := t.TempDir()
+		data, err := winsys.Fragment("archlinux", umbra.ThemeUmbra, "JetBrainsMono Nerd Font")
+		if err != nil {
+			t.Fatal(err)
+		}
+		fragPath, err := winsys.WriteFragment(lad, data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := stubWindows(t, false, 0, rc, map[string]string{"LOCALAPPDATA": lad}, "v3.0.0")
+		r.eng.report = umbra.WindowsReport{Distro: "archlinux"}
+		var out, errBuf bytes.Buffer
+		if got := run([]string{"setup", "--distro", "arch"}, &out, &errBuf, r.factory()); got != rc {
+			t.Fatalf("rc=%d, want %d", got, rc)
+		}
+		if hasTerminateCall(r.wslCalls, "archlinux") {
+			t.Fatalf("exit %d: must not terminate distro, got %+v", rc, r.wslCalls)
+		}
+		after, _ := os.ReadFile(fragPath)
+		if string(after) != string(data) {
+			t.Fatalf("exit %d: fragment modified on failure", rc)
+		}
+	}
+}
+
+func TestWindowsSetupFragmentUsesManifestUser(t *testing.T) {
+	path, _ := writeManifest(t) // user.name = robert
+	lad := t.TempDir()
+	data, err := winsys.Fragment("Ubuntu-24.04", umbra.ThemeUmbra, "JetBrainsMono Nerd Font")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fragPath, err := winsys.WriteFragment(lad, data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := stubWindows(t, false, 0, 0, map[string]string{"LOCALAPPDATA": lad}, "v3.0.0")
+	r.eng.report = umbra.WindowsReport{Distro: "Ubuntu-24.04"}
+	var out, errBuf bytes.Buffer
+	if rc := run([]string{"setup", "--distro", "ubuntu", "--manifest", path}, &out, &errBuf, r.factory()); rc != 0 {
+		t.Fatalf("rc=%d stderr=%s", rc, errBuf.String())
+	}
+	if !hasTerminateCall(r.wslCalls, "Ubuntu-24.04") {
+		t.Fatalf("expected terminate, got %+v", r.wslCalls)
+	}
+	updated, _ := os.ReadFile(fragPath)
+	if !strings.Contains(string(updated), `"wsl.exe -d Ubuntu-24.04 -u robert --cd ~"`) {
+		t.Fatalf("fragment = %s", updated)
+	}
+}
+
+func TestInstallPS1TerminatesOnlyAfterHandoffOK(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "install.ps1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(raw)
+	okIdx := strings.Index(s, `Write-RunLog "handoff" "ok"`)
+	termIdx := strings.Index(s, `& wsl.exe --terminate $distroName`)
+	logStartIdx := strings.Index(s, `Write-RunLog "distro_restart" "start"`)
+	if okIdx < 0 || termIdx < 0 || logStartIdx < 0 || !(okIdx < logStartIdx && logStartIdx < termIdx) {
+		t.Fatalf("expected handoff ok (%d) -> distro_restart start (%d) -> wsl.exe --terminate (%d)", okIdx, logStartIdx, termIdx)
+	}
+	if !strings.Contains(s, `"wsl.exe -d " + $distroName + " -u " + $chosenUser + " --cd ~"`) {
+		t.Fatal("install.ps1 does not rewrite fragment commandline with -u $chosenUser")
+	}
+	if !strings.Contains(s, "Restart $DistroName") {
+		t.Fatal("install.ps1 handoff curtain missing Restart row")
+	}
+	// Ensure no double quotes inside wsl.exe arguments in the new helpers/calls.
+	for _, line := range strings.Split(s, "\n") {
+		if strings.Contains(line, "& wsl.exe") && strings.Contains(line, `"`) {
+			t.Fatalf("wsl.exe call contains double quote (ADR 0042): %s", strings.TrimSpace(line))
+		}
 	}
 }

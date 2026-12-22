@@ -75,7 +75,11 @@ func Evaluate(rs []Result, limits map[umbra.Profile]float64, baseline bool) []Fi
 			out = append(out, Finding{Distro: r.Distro, Profile: r.Profile, Seconds: r.Report.Seconds, Kind: "failed"})
 		}
 		if r.Checks != nil {
-			for _, d := range r.Checks.failures() {
+			wantShell := r.Checks.ExpectedShell
+			if wantShell == "" && r.Report != nil && r.Report.Manifest.Shell.Name != "" {
+				wantShell = string(r.Report.Manifest.Shell.Name)
+			}
+			for _, d := range r.Checks.failures(wantShell) {
 				out = append(out, Finding{Distro: r.Distro, Profile: r.Profile, Kind: "check", Detail: fmt.Sprintf("run %d: %s", r.Run, d)})
 			}
 		}
@@ -94,13 +98,16 @@ func Evaluate(rs []Result, limits map[umbra.Profile]float64, baseline bool) []Fi
 }
 
 // failures names each failed check.
-func (c Checks) failures() []string {
+func (c Checks) failures(expectedShell string) []string {
 	if c.Error != "" {
 		return []string{"checks did not run: " + c.Error}
 	}
+	if expectedShell == "" {
+		expectedShell = "fish"
+	}
 	var out []string
-	if path.Base(c.LoginShell) != "fish" {
-		out = append(out, fmt.Sprintf("login shell is %q, not fish", c.LoginShell))
+	if path.Base(c.LoginShell) != expectedShell {
+		out = append(out, fmt.Sprintf("login shell is %q, not %s", c.LoginShell, expectedShell))
 	}
 	for _, t := range c.MissingTools {
 		out = append(out, "tool "+t+" is missing from the login shell's PATH")

@@ -31,6 +31,7 @@ type Result struct {
 // nil when the profile has no agents: not checked.
 type Checks struct {
 	LoginShell     string   `json:"login_shell"`
+	ExpectedShell  string   `json:"expected_shell,omitempty"`
 	MissingTools   []string `json:"missing_tools"`
 	DoctorOK       bool     `json:"doctor_ok"`
 	ClaudeMDKept   bool     `json:"claude_md_kept"`

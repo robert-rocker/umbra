@@ -9,12 +9,22 @@ export XDG_STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}"
 export EDITOR="nvim"
 export VISUAL="nvim"
 
-if command -v bat >/dev/null 2>&1; then
-  export MANPAGER="bat -l man -p"
+# Put user-level tools and mise shims on PATH before checking or initializing tools.
+if [ -d "$HOME/.local/share/mise/shims" ]; then
+  case ":$PATH:" in
+    *":$HOME/.local/share/mise/shims:"*) ;;
+    *) export PATH="$HOME/.local/share/mise/shims:$PATH" ;;
+  esac
+fi
+if [ -d "$HOME/.local/bin" ]; then
+  case ":$PATH:" in
+    *":$HOME/.local/bin:"*) ;;
+    *) export PATH="$HOME/.local/bin:$PATH" ;;
+  esac
 fi
 
-if [ -d "$HOME/.local/bin" ]; then
-  export PATH="$HOME/.local/bin:$PATH"
+if command -v bat >/dev/null 2>&1; then
+  export MANPAGER="bat -l man -p"
 fi
 
 # Activate mise universal toolchain when installed (Layer A, ADR 0050).
@@ -30,9 +40,9 @@ if command -v zoxide >/dev/null 2>&1; then
   eval "$(zoxide init zsh)"
 fi
 
-# Modular configs under ~/.config/zsh/*.zsh (optional, loaded in order).
+# Modular configs under ~/.config/zsh/*.zsh (loaded in order).
 ZSH_MODULE_DIR="$XDG_CONFIG_HOME/zsh"
-for _zsh_module in core fzf colors aliases git bindings plugins dev wsl; do
+for _zsh_module in core fzf colors plugins; do
   [ -f "$ZSH_MODULE_DIR/${_zsh_module}.zsh" ] && source "$ZSH_MODULE_DIR/${_zsh_module}.zsh"
 done
 unset _zsh_module

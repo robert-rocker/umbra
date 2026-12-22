@@ -6,5 +6,5 @@ import "embed"
 
 // FS holds all plain shared config files under config/.
 //
-//go:embed fastfetch/config.jsonc nvim/init.lua zellij/config.kdl ghostty/config zsh/zshrc fish/conf.d/umbra.fish starship/starship.toml powershell/profile.ps1 omarchy/umbra.lua
+//go:embed fastfetch/config.jsonc nvim/init.lua zellij/config.kdl ghostty/config zsh/zshrc zsh/core.zsh zsh/fzf.zsh zsh/plugins.zsh bash/umbra.bash fish/conf.d/umbra.fish starship/starship.toml powershell/profile.ps1 omarchy/umbra.lua
 var FS embed.FS

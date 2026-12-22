@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -12,8 +13,12 @@ import (
 	goruntime "runtime"
 	"slices"
 	"strings"
+	"time"
 
+	"github.com/robert-rocker/umbra/internal/providers"
 	"github.com/robert-rocker/umbra/internal/setupfile"
+	"github.com/robert-rocker/umbra/internal/sysuser"
+	"github.com/robert-rocker/umbra/internal/winsys"
 	"github.com/robert-rocker/umbra/internal/wsl"
 	"github.com/robert-rocker/umbra/pkg/umbra"
 	"github.com/robert-rocker/umbra/pkg/umbra/runtime"
@@ -25,6 +30,9 @@ var isWindows = func() bool { return goruntime.GOOS == "windows" }
 // winExec runs a program (wsl.exe) as a child and returns its exit code: stdin is in, or
 // umbra.exe's own when in is nil. It is a seam for tests.
 var winExec = runChild
+
+// wslRunner runs short non-interactive wsl.exe commands (user lookup, terminate). It is a seam for tests.
+var wslRunner providers.Runner = providers.ExecRunner{}
 
 func runChild(name string, args []string, in io.Reader, stdout, stderr io.Writer) (int, error) {
 	c := exec.Command(name, args...)
@@ -314,10 +322,65 @@ func runWindowsSetup(f windowsSetupFlags, stdout, stderr io.Writer, newEng engin
 		fmt.Fprintf(stderr, "umbra setup: run wsl.exe: %v\n", err)
 		return 1
 	}
+	if rc == 0 {
+		ctx := context.Background()
+		if !f.noTerminal {
+			if user := resolveSetupUser(ctx, wslRunner, distro, setupManifest.User); user != "" {
+				if lad := getenv("LOCALAPPDATA"); lad != "" {
+					if uerr := winsys.UpdateFragmentUser(lad, distro, user); uerr != nil {
+						fmt.Fprintf(stderr, "umbra setup: could not update Windows Terminal profile for %s: %v\n", distro, uerr)
+					}
+				}
+			}
+		}
+		restartMsg := "Restart " + distro + " so your user and shell take effect"
+		runtime.AppendRunLog(rep.LogPath, umbra.Event{Phase: "windows", ActionID: "distro_restart", Status: "start", Message: restartMsg})
+		t0 := time.Now()
+		termErr := wsl.Client{R: wslRunner}.Terminate(ctx, distro)
+		secs := time.Since(t0).Seconds()
+		if termErr != nil {
+			rep.Phases = append(rep.Phases, umbra.WindowsPhase{Name: "distro_restart", Status: "fail", Seconds: secs, Message: termErr.Error()})
+			runtime.AppendRunLog(rep.LogPath, umbra.Event{Phase: "windows", ActionID: "distro_restart", Status: "fail", Seconds: secs, Message: termErr.Error()})
+			fmt.Fprintf(stderr, "umbra setup: could not restart %s: %v. Run \"wsl --terminate %s\" and reopen.\n", distro, termErr, distro)
+		} else {
+			rep.Phases = append(rep.Phases, umbra.WindowsPhase{Name: "distro_restart", Status: "ok", Seconds: secs, Message: restartMsg})
+			runtime.AppendRunLog(rep.LogPath, umbra.Event{Phase: "windows", ActionID: "distro_restart", Status: "ok", Seconds: secs, Message: restartMsg})
+			if !f.json {
+				fmt.Fprintf(stdout, "  %-7s %-8s %s %s\n", "OK", "windows", "distro_restart", restartMsg)
+			}
+		}
+	}
 	if f.json {
 		writeJSONLine(stdout, windowsSetupResult{Windows: rep, LinuxExit: &rc})
 	}
 	return rc
+}
+
+// resolveSetupUser returns the validated WSL user created/configured by setup: from the
+// manifest when given, otherwise parsed from /etc/wsl.conf and confirmed with `id -un <user>`.
+func resolveSetupUser(ctx context.Context, r providers.Runner, distro string, manifestUser *umbra.SetupUser) string {
+	if manifestUser != nil && manifestUser.Name != "" {
+		if sysuser.CheckName(manifestUser.Name) == nil {
+			return manifestUser.Name
+		}
+		return ""
+	}
+	raw, err := r.Run(ctx, "wsl.exe", "-d", distro, "-u", "root", "--exec", "cat", "/etc/wsl.conf")
+	if err != nil {
+		return ""
+	}
+	user := wsl.ParseDefaultUser(raw)
+	if user == "" || sysuser.CheckName(user) != nil {
+		return ""
+	}
+	out, err := r.Run(ctx, "wsl.exe", "-d", distro, "--exec", "id", "-un", user)
+	if err != nil {
+		return ""
+	}
+	if trimmed := strings.TrimSpace(out); trimmed != "" && trimmed != user {
+		return ""
+	}
+	return user
 }
 
 // handoffAssignments are the environment assignments install.sh gets: UMBRA_REPO and

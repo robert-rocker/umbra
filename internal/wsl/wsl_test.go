@@ -265,3 +265,42 @@ func TestInstallNamedSupportsNameAndAllExisting(t *testing.T) {
 		t.Errorf("AllExisting = %v", got)
 	}
 }
+
+func TestParseDefaultUser(t *testing.T) {
+	tests := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{
+			name: "arch wsl.conf",
+			in:   "[boot]\nsystemd=true\n\n[user]\ndefault=rocker\n",
+			want: "rocker",
+		},
+		{
+			name: "case insensitive with spaces and comments",
+			in:   "# header\n[BOOT]\n# default=wrong\ndefault=wrong\n[User]\n; comment\n  Default = alice \r\n",
+			want: "alice",
+		},
+		{
+			name: "missing user section",
+			in:   "[boot]\nsystemd=true\n",
+			want: "",
+		},
+		{
+			name: "user section without default",
+			in:   "[user]\n# default=bob\n",
+			want: "",
+		},
+		{
+			name: "empty",
+			in:   "",
+			want: "",
+		},
+	}
+	for _, tc := range tests {
+		if got := ParseDefaultUser(tc.in); got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}

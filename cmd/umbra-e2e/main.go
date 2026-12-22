@@ -190,7 +190,11 @@ func selectionEnv(manifestDir string, p umbra.Profile) (map[string]string, error
 	if m.Agents.Orchestrator {
 		agents = "1"
 	}
-	return map[string]string{"TOOLS": strings.Join(cmds, " "), "AGENTS": agents}, nil
+	shell := string(m.Shell.Name)
+	if shell == "" {
+		shell = string(umbra.ShellFish)
+	}
+	return map[string]string{"TOOLS": strings.Join(cmds, " "), "AGENTS": agents, "SHELL": shell}, nil
 }
 
 // readChecks reads run.sh's checks file; one that is absent or unparsable is a Checks carrying

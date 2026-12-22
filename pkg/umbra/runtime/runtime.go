@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/robert-rocker/umbra/brand"
 	"github.com/robert-rocker/umbra/config"
 	"github.com/robert-rocker/umbra/internal/deploy"
 	"github.com/robert-rocker/umbra/internal/domain"
@@ -23,6 +24,7 @@ import (
 	"github.com/robert-rocker/umbra/internal/providers"
 	"github.com/robert-rocker/umbra/internal/stages"
 	"github.com/robert-rocker/umbra/internal/sysuser"
+	"github.com/robert-rocker/umbra/internal/tokens"
 	"github.com/robert-rocker/umbra/manifests"
 	"github.com/robert-rocker/umbra/pkg/umbra"
 )
@@ -161,12 +163,19 @@ func (e *engine) Doctor(sel umbra.Selection) (umbra.DoctorReport, error) {
 		return umbra.DoctorReport{}, err
 	}
 	rep := domain.EvaluateDoctor(env, sel, e.bundle)
-	if env.OS == umbra.OSLinux && !env.IsRoot {
-		if grant := sysuser.SetupSudoLeft(e.opts.Root, env.User); grant != "" {
-			rep.Checks = append(rep.Checks, umbra.CheckResult{Name: "setup-sudo", Category: "environment", Status: umbra.CheckWarn,
-				Message: grant + " lets you use sudo without a password: a setup run that was killed left it",
-				Hint:    "sudo rm " + grant})
+	ctx := context.Background()
+	switch env.OS {
+	case umbra.OSWindows:
+		rep.Checks = append(rep.Checks, e.wslDoctorChecks(ctx)...)
+	case umbra.OSLinux:
+		if !env.IsRoot {
+			if grant := sysuser.SetupSudoLeft(e.opts.Root, env.User); grant != "" {
+				rep.Checks = append(rep.Checks, umbra.CheckResult{Name: "setup-sudo", Category: "environment", Status: umbra.CheckWarn,
+					Message: grant + " lets you use sudo without a password: a setup run that was killed left it",
+					Hint:    "sudo rm " + grant})
+			}
 		}
+		rep.Checks = append(rep.Checks, e.linuxFreshLoginChecks(ctx, env, true)...)
 	}
 	return rep, nil
 }
@@ -261,6 +270,12 @@ func (e *engine) Uninstall(emit umbra.EventHandler) (umbra.UninstallResult, erro
 			res.CleanedHooks = append(res.CleanedHooks, pwshProfile)
 		}
 	}
+	if env.OS == umbra.OSLinux {
+		bashrc := e.expandDest(env, "~/.bashrc")
+		if removed, err := deploy.RemoveMarkedBlock(bashrc, deploy.DefaultMarkerStart, deploy.DefaultMarkerEnd); err == nil && removed {
+			res.CleanedHooks = append(res.CleanedHooks, bashrc)
+		}
+	}
 	if emit != nil {
 		emit(umbra.Event{
 			Phase:   "uninstall",
@@ -290,6 +305,20 @@ func (e *engine) buildDeployItems(env umbra.Environment, plan umbra.Plan, prefer
 		}
 		spec, ok := cfgByID[act.ID]
 		if !ok {
+			continue
+		}
+		if spec.ID == "zsh-colors" {
+			rendered, err := renderZshColors(themeKey)
+			if err != nil {
+				return nil, fmt.Errorf("render config %s: %w", spec.ID, err)
+			}
+			items = append(items, deploy.Item{
+				ID:          act.ID,
+				Component:   act.Component,
+				SourceLabel: spec.Source,
+				Content:     []byte(rendered),
+				DestPath:    e.expandDest(env, act.Target),
+			})
 			continue
 		}
 		raw, err := e.readConfigAsset(spec.Source)
@@ -368,6 +397,26 @@ func renderConfigPlaceholders(src, themeKey, themeName string) string {
 		"{{THEME_NAME}}", themeName,
 	)
 	return r.Replace(src)
+}
+
+func renderZshColors(themeKey string) (string, error) {
+	tm, err := tokens.Parse(brand.TokensJSON)
+	if err != nil {
+		return "", err
+	}
+	if themeKey == "" {
+		themeKey = string(umbra.ThemeUmbra)
+	}
+	variants := tm.OrderedVariants()
+	for _, v := range variants {
+		if v.Key == themeKey {
+			return tokens.RenderZsh(tm, v), nil
+		}
+	}
+	if len(variants) > 0 {
+		return tokens.RenderZsh(tm, variants[0]), nil
+	}
+	return "", fmt.Errorf("no theme variant found for %q", themeKey)
 }
 
 // loadMiseLock reads mise.lock beside the manifests (ADR 0060). A manifest directory without

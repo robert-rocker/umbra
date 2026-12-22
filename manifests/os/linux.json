@@ -78,6 +78,30 @@
       "required": true,
       "work_safe": true,
       "description": "Z shell"
+    },
+    {
+      "id": "zsh-autosuggestions",
+      "component": "zsh",
+      "packages": {
+        "apt": "zsh-autosuggestions",
+        "pacman": "zsh-autosuggestions",
+        "dnf": "zsh-autosuggestions"
+      },
+      "required": false,
+      "work_safe": true,
+      "description": "Fish-like autosuggestions for Zsh"
+    },
+    {
+      "id": "zsh-syntax-highlighting",
+      "component": "zsh",
+      "packages": {
+        "apt": "zsh-syntax-highlighting",
+        "pacman": "zsh-syntax-highlighting",
+        "dnf": "zsh-syntax-highlighting"
+      },
+      "required": false,
+      "work_safe": true,
+      "description": "Fish-like syntax highlighting for Zsh"
     }
   ],
   "os_hooks": [
@@ -96,6 +120,14 @@
       "target_path": "~/.config/hypr/umbra.lua",
       "work_safe": true,
       "description": "Additive Omarchy Hyprland/Waybar Lua override layer (never modifies Omarchy base files)"
+    },
+    {
+      "id": "bash-bashrc",
+      "component": "bash",
+      "targets": ["linux-native", "wsl", "omarchy"],
+      "target_path": "~/.bashrc",
+      "work_safe": true,
+      "description": "Source ~/.bashrc.d/umbra.bash from ~/.bashrc"
     }
   ]
 }

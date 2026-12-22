@@ -301,3 +301,88 @@ func TestDefaultsHint(t *testing.T) {
 		t.Fatal("broken file must add nothing")
 	}
 }
+
+func TestFragmentWithUser(t *testing.T) {
+	got, err := FragmentWithUser("archlinux", "rocker", umbra.ThemeUmbra, "JetBrainsMono Nerd Font")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Profiles []map[string]any `json:"profiles"`
+	}
+	if err := json.Unmarshal(got, &doc); err != nil {
+		t.Fatal(err)
+	}
+	cmd, _ := doc.Profiles[0]["commandline"].(string)
+	if cmd != "wsl.exe -d archlinux -u rocker --cd ~" {
+		t.Fatalf("commandline = %q", cmd)
+	}
+	if strings.Contains(cmd, `"`) {
+		t.Fatalf("commandline contains double quote: %q", cmd)
+	}
+	for _, bad := range []string{"root", "bad-", "BadUpper", "a b", "a;rm", "-a", strings.Repeat("a", 33)} {
+		if _, err := FragmentWithUser("archlinux", bad, umbra.ThemeUmbra, "JetBrainsMono Nerd Font"); err == nil {
+			t.Errorf("expected error for invalid user %q", bad)
+		}
+	}
+	if _, err := FragmentWithUser(`arch"x`, "rocker", umbra.ThemeUmbra, "JetBrainsMono Nerd Font"); err == nil {
+		t.Error("expected error for distro containing double quote")
+	}
+}
+
+func TestUpdateFragmentUser(t *testing.T) {
+	dir := t.TempDir()
+	// Missing file is a no-op.
+	if err := UpdateFragmentUser(dir, "archlinux", "rocker"); err != nil {
+		t.Fatalf("missing file: %v", err)
+	}
+	data, err := Fragment("archlinux", umbra.ThemeVoid, "JetBrainsMono Nerd Font")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := WriteFragment(dir, data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Bad names fail without touching the file.
+	for _, bad := range []string{"", "root", "bad-", "BadUser", "a b"} {
+		if err := UpdateFragmentUser(dir, "archlinux", bad); err == nil {
+			t.Errorf("expected error for bad user %q", bad)
+		}
+	}
+	afterBad, _ := os.ReadFile(p)
+	if string(afterBad) != string(data) {
+		t.Fatal("fragment modified after invalid user")
+	}
+	if err := UpdateFragmentUser(dir, "archlinux", "rocker"); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Profiles []struct {
+			Commandline string         `json:"commandline"`
+			ColorScheme string         `json:"colorScheme"`
+			Font        map[string]any `json:"font"`
+		} `json:"profiles"`
+		Schemes []json.RawMessage `json:"schemes"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Profiles) != 1 || doc.Profiles[0].Commandline != "wsl.exe -d archlinux -u rocker --cd ~" {
+		t.Fatalf("profiles = %+v", doc.Profiles)
+	}
+	if doc.Profiles[0].ColorScheme != "Umbra Void" || doc.Profiles[0].Font["face"] != "JetBrainsMono Nerd Font" {
+		t.Fatalf("profile metadata changed: %+v", doc.Profiles[0])
+	}
+	if len(doc.Schemes) != 3 {
+		t.Fatalf("schemes count = %d, want 3", len(doc.Schemes))
+	}
+	// Idempotent re-run.
+	if err := UpdateFragmentUser(dir, "archlinux", "rocker"); err != nil {
+		t.Fatal(err)
+	}
+}
