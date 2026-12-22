@@ -255,15 +255,15 @@ func needsRoot(plan umbra.Plan, shell umbra.SetupShell) bool {
 	})
 }
 
-// skipShells are the shell components setup leaves out: every shell but the chosen one (bash
-// is the system's, so both fish and zsh). Only Linux has a shell stage: elsewhere nothing is left
-// out, and macOS keeps its zsh package and ~/.zshrc.
+// skipShells are the shell components setup leaves out: every shell but the chosen one. Only
+// Linux has a shell stage: elsewhere nothing is left out, and macOS keeps its zsh package and
+// ~/.zshrc.
 func skipShells(os umbra.OS, chosen umbra.ShellName) []string {
 	if os != umbra.OSLinux {
 		return nil
 	}
 	var skip []string
-	for _, s := range []umbra.ShellName{umbra.ShellFish, umbra.ShellZsh} {
+	for _, s := range []umbra.ShellName{umbra.ShellFish, umbra.ShellZsh, umbra.ShellBash} {
 		if s != chosen {
 			skip = append(skip, string(s))
 		}

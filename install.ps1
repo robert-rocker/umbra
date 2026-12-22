@@ -1595,6 +1595,8 @@ function Invoke-UmbraWindowsInstaller {
             "     $inf" + "wsl.exe -d $DistroName$rst$surf"
             "  $inf$G_RUN  $fgB" + "Relaunch in $DistroName$rst$surf"
             "     $mut" + "same window, same theme$rst$surf"
+            "  $mut$G_PEND  $mut" + "Restart $DistroName$rst$surf"
+            "     $mut" + "so your user and shell take effect$rst$surf"
         )
         $rLines = @(
             ""
@@ -1609,6 +1611,35 @@ function Invoke-UmbraWindowsInstaller {
         )
         $frameStr = Build-ChromeFrame $pal $lay ("PowerShell 7 -> " + $DistroName) "handoff" 5 5 "HANDOFF" $lLines "main" "CARRIED OVER" $rLines $null @(@("ctrl+c","stop after this step")) "about a minute" 0
         [Console]::Write("$ESC[2J$ESC[H$frameStr$ESC[H")
+    }
+
+    function Test-UmbraUserName([string]$Name) {
+        if (-not $Name -or $Name -eq "root" -or $Name.EndsWith("-")) { return $false }
+        return ($Name -cmatch '^[a-z_][a-z0-9_-]{0,31}$')
+    }
+
+    function Get-WslDefaultUser([string]$DistroName) {
+        $conf = & wsl.exe -d $DistroName -u root --exec cat /etc/wsl.conf 2>$null
+        if ($LASTEXITCODE -ne 0 -or -not $conf) { return "" }
+        $section = ""
+        $user = ""
+        foreach ($raw in $conf) {
+            $line = ([string]$raw).Trim()
+            if (-not $line -or $line.StartsWith("#") -or $line.StartsWith(";")) { continue }
+            if ($line.StartsWith("[") -and $line.EndsWith("]")) {
+                $section = $line.Substring(1, $line.Length - 2).Trim().ToLowerInvariant()
+                continue
+            }
+            if ($section -eq "user" -and $line -match '^\s*default\s*=\s*(.+?)\s*$') {
+                $user = $Matches[1].Trim()
+            }
+        }
+        if (-not (Test-UmbraUserName $user)) { return "" }
+        $found = & wsl.exe -d $DistroName --exec id -un $user 2>$null
+        if ($LASTEXITCODE -ne 0) { return "" }
+        $trimmed = ([string]$found).Trim()
+        if ($trimmed -and $trimmed -ne $user) { return "" }
+        return $user
     }
 
     function Deploy-WindowsTerminalFragment([string]$ProfileName, [string]$Commandline, [string]$ThemeKey) {
@@ -1843,6 +1874,21 @@ function Invoke-UmbraWindowsInstaller {
             throw "umbra: WSL setup inside '$distroName' exited with code $wslCode"
         }
         Write-RunLog "handoff" "ok" "completed inside $distroName"
+        if (-not $NoTerminalMode) {
+            $chosenUser = Get-WslDefaultUser $distroName
+            if ($chosenUser) {
+                Deploy-WindowsTerminalFragment ("Umbra - " + $distroName) ("wsl.exe -d " + $distroName + " -u " + $chosenUser + " --cd ~") $ThemeKey
+            }
+        }
+        Write-RunLog "distro_restart" "start" "Restart $distroName so your user and shell take effect"
+        & wsl.exe --terminate $distroName
+        if ($LASTEXITCODE -ne 0) {
+            Write-RunLog "distro_restart" "fail" "exit $LASTEXITCODE"
+            Write-Host "  [warn] Could not restart '$distroName' (exit $LASTEXITCODE). Run: wsl --terminate $distroName" -ForegroundColor Yellow
+        } else {
+            Write-RunLog "distro_restart" "ok" "Restart $distroName so your user and shell take effect"
+            Write-Host "  [ok] Restart $distroName so your user and shell take effect" -ForegroundColor Green
+        }
     }
 
     $installedDistros = Get-InstalledWslDistros

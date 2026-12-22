@@ -53,7 +53,9 @@ func Lookup(name string) (Account, error) {
 // because the name goes into sudoers files and command lines.
 var validName = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
 
-func checkName(name string) error {
+// CheckName checks a Linux user name against the manifest's rule (setupfile.Validate), because
+// the name goes into sudoers files and command lines (including wsl.exe -u <user>).
+func CheckName(name string) error {
 	if name == "root" || strings.HasSuffix(name, "-") || !validName.MatchString(name) {
 		return fmt.Errorf("user name %q is not valid", name)
 	}
@@ -78,7 +80,7 @@ func Exists(ctx context.Context, r providers.Runner, name string) bool {
 // not exist, it creates it with a home, bash and the family's admin group (sudo on Debian and
 // Ubuntu, wheel elsewhere). created reports whether the user was made now.
 func Ensure(ctx context.Context, r providers.Runner, root string, family umbra.Distro, name string) (created bool, err error) {
-	if err := checkName(name); err != nil {
+	if err := CheckName(name); err != nil {
 		return false, err
 	}
 	if err := EnsureSudo(ctx, r, root, family); err != nil {
@@ -230,7 +232,7 @@ func SetPassword(ctx context.Context, r providers.Runner, name, password string)
 // SetWSLDefault makes name the default user in /etc/wsl.conf: it sets default= in the [user]
 // section (adding the section at the end when there is none) and leaves every other line alone.
 func SetWSLDefault(root, name string) error {
-	if err := checkName(name); err != nil {
+	if err := CheckName(name); err != nil {
 		return err
 	}
 	path := etc(root, "wsl.conf")
@@ -290,7 +292,7 @@ const setupSudoPrefix = "umbra-setup-"
 // GrantSetupSudo lets the user run sudo without a password while the run handed to it lasts:
 // /etc/sudoers.d/umbra-setup-<name>, checked with visudo when it exists. revoke removes it.
 func GrantSetupSudo(ctx context.Context, r providers.Runner, root, name string) (revoke func() error, err error) {
-	if err := checkName(name); err != nil {
+	if err := CheckName(name); err != nil {
 		return nil, err
 	}
 	path := etc(root, "sudoers.d", setupSudoPrefix+name)
@@ -323,7 +325,7 @@ func RemoveStaleSetupSudo(root string) error {
 // killed before it could revoke it), else "". A grant in a directory name cannot read is not
 // seen.
 func SetupSudoLeft(root, name string) string {
-	if checkName(name) != nil {
+	if CheckName(name) != nil {
 		return ""
 	}
 	p := etc(root, "sudoers.d", setupSudoPrefix+name)
@@ -339,7 +341,7 @@ func SetupSudoLeft(root, name string) string {
 // /etc/sudoers.d at 0750) the removal is tried all the same, and a failure means there was no
 // grant to use.
 func RemoveOwnSetupSudo(ctx context.Context, r providers.Runner, root, name string) (left string, err error) {
-	if checkName(name) != nil {
+	if CheckName(name) != nil {
 		return "", nil
 	}
 	p := etc(root, "sudoers.d", setupSudoPrefix+name)

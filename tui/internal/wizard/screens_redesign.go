@@ -689,6 +689,7 @@ func defaultHandoffRows(distroName string, wslWasOn bool) []handoffRow {
 		{step: "First boot", detail: "bootstrapping Linux installer", status: "run"},
 		{step: "Restart Windows", detail: restartDetail, status: restartStatus},
 		{step: "Relaunch in " + orDash(distroName), detail: "same window, same theme", status: "pend"},
+		{step: "Restart " + orDash(distroName), detail: "so your user and shell take effect", status: "pend"},
 	}
 }
 

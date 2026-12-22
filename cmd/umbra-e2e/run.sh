@@ -42,19 +42,30 @@ UMBRA_RELEASE_URL=file:///umbra/dist bash /umbra/install.sh version
 printf 'e2e-pass\n' | "$HOME/.local/bin/umbra" setup --manifest "/umbra/manifests/$PROFILE.json" --mode personal \
   --password-stdin --json >"/umbra/out/$NAME.json" 2>"/umbra/out/$NAME.err" || true
 
-# The checks run as the person in a login shell, so mise's shims and ~/.local/bin are on PATH as at
-# a real login. The script comes in on stdin and prints the JSON as its last stdout line; root
-# captures it, so there is no shared directory. An empty capture leaves no file: the harness then
-# reports that the checks did not run, and the checks' stderr is in $NAME.checks.err. The script is
-# bash's stdin, so every command in it that could read stdin reads /dev/null instead.
+# The checks run as the person in their chosen login shell, so mise's shims and ~/.local/bin are
+# on PATH as at a real login. The script captures stdout's last line as JSON; root captures it, so
+# there is no shared directory. An empty capture leaves no file: the harness then reports that the
+# checks did not run, and the checks' stderr is in $NAME.checks.err.
+want_shell="${SHELL:-fish}"
 if getent passwd umbra >/dev/null; then
-  runuser -l umbra -c "bash -s -- '$AGENTS' '$TOOLS'" 2>"/umbra/out/$NAME.checks.err" <<'CHECKS' | tail -n1 >"/umbra/out/$NAME.checks.json" || true
-agents=$1 tools=$2
+  user_shell=$(getent passwd umbra | cut -d: -f7)
+  missing=""
+  if [ "$(basename "$user_shell")" = "fish" ]; then
+    tool_probe="for t in $TOOLS; type -q \$t; or echo \$t; end"
+    while IFS= read -r t; do
+      [ -n "$t" ] && missing="$missing\"$t\","
+    done < <(runuser -u umbra -- env -i HOME=/home/umbra USER=umbra LOGNAME=umbra PATH=/usr/local/bin:/usr/bin:/bin \
+      "$user_shell" -lic "$tool_probe" </dev/null 2>>"/umbra/out/$NAME.checks.err" || true)
+  else
+    tool_probe="for t in $TOOLS; do command -v \$t >/dev/null 2>&1 || echo \$t; done"
+    while IFS= read -r t; do
+      [ -n "$t" ] && missing="$missing\"$t\","
+    done < <(runuser -u umbra -- env -i HOME=/home/umbra USER=umbra LOGNAME=umbra PATH=/usr/local/bin:/usr/bin:/bin \
+      "$user_shell" -lic "$tool_probe" </dev/null 2>>"/umbra/out/$NAME.checks.err" || true)
+  fi
+  runuser -l umbra -c "bash -s -- '$AGENTS' '$want_shell' '${missing%,}'" 2>>"/umbra/out/$NAME.checks.err" <<'CHECKS' | tail -n1 >"/umbra/out/$NAME.checks.json" || true
+agents=$1 want_shell=$2 missing=$3
 shell=$(getent passwd "$(id -un)" | cut -d: -f7)
-missing=""
-for t in $tools; do
-  command -v "$t" >/dev/null 2>&1 || missing="$missing\"$t\","
-done
 doctor=false
 umbra doctor --json </dev/null >/dev/null 2>&1 && doctor=true
 claude=false
@@ -66,8 +77,8 @@ if [ "$agents" = 1 ]; then
   orch=false
   umbra orchestrator check --level install --json </dev/null 2>/dev/null | grep -Eq '"ok": *true' && orch=true
 fi
-printf '{"login_shell":"%s","missing_tools":[%s],"doctor_ok":%s,"claude_md_kept":%s,"agents_md_kept":%s,"orchestrator_ok":%s}\n' \
-  "$shell" "${missing%,}" "$doctor" "$claude" "$agentsmd" "$orch"
+printf '{"login_shell":"%s","expected_shell":"%s","missing_tools":[%s],"doctor_ok":%s,"claude_md_kept":%s,"agents_md_kept":%s,"orchestrator_ok":%s}\n' \
+  "$shell" "$want_shell" "$missing" "$doctor" "$claude" "$agentsmd" "$orch"
 CHECKS
   [ -s "/umbra/out/$NAME.checks.json" ] || rm -f "/umbra/out/$NAME.checks.json"
 fi

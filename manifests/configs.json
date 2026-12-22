@@ -35,6 +35,65 @@
       "description": "Zsh interactive configuration"
     },
     {
+      "id": "zsh-core",
+      "component": "zsh",
+      "source": "config/zsh/core.zsh",
+      "destinations": {
+        "linux": "~/.config/zsh/core.zsh",
+        "darwin": "~/.config/zsh/core.zsh"
+      },
+      "targets": ["linux-native", "wsl", "omarchy", "macos"],
+      "work_safe": true,
+      "description": "Zsh history and completion defaults"
+    },
+    {
+      "id": "zsh-fzf",
+      "component": "zsh",
+      "source": "config/zsh/fzf.zsh",
+      "destinations": {
+        "linux": "~/.config/zsh/fzf.zsh",
+        "darwin": "~/.config/zsh/fzf.zsh"
+      },
+      "targets": ["linux-native", "wsl", "omarchy", "macos"],
+      "work_safe": true,
+      "description": "Zsh fzf key bindings and completion"
+    },
+    {
+      "id": "zsh-colors",
+      "component": "zsh",
+      "source": "themes/shell/colors.zsh",
+      "destinations": {
+        "linux": "~/.config/zsh/colors.zsh",
+        "darwin": "~/.config/zsh/colors.zsh"
+      },
+      "targets": ["linux-native", "wsl", "omarchy", "macos"],
+      "work_safe": true,
+      "description": "Zsh Umbra theme colors"
+    },
+    {
+      "id": "zsh-plugins",
+      "component": "zsh",
+      "source": "config/zsh/plugins.zsh",
+      "destinations": {
+        "linux": "~/.config/zsh/plugins.zsh",
+        "darwin": "~/.config/zsh/plugins.zsh"
+      },
+      "targets": ["linux-native", "wsl", "omarchy", "macos"],
+      "work_safe": true,
+      "description": "Zsh autosuggestions and syntax highlighting"
+    },
+    {
+      "id": "bash",
+      "component": "bash",
+      "source": "config/bash/umbra.bash",
+      "destinations": {
+        "linux": "~/.bashrc.d/umbra.bash"
+      },
+      "targets": ["linux-native", "wsl", "omarchy"],
+      "work_safe": true,
+      "description": "Bash interactive configuration"
+    },
+    {
       "id": "nvim",
       "component": "editor",
       "source": "config/nvim/init.lua",

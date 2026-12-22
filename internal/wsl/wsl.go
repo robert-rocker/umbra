@@ -224,3 +224,28 @@ func ParseInstalled(out string) []Installed {
 	}
 	return res
 }
+
+// ParseDefaultUser reads the default= value from the [user] section of /etc/wsl.conf.
+// It returns "" when the section or key is absent.
+func ParseDefaultUser(wslConf string) string {
+	section := ""
+	for _, raw := range strings.Split(strings.ReplaceAll(wslConf, "\r", ""), "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") {
+			continue
+		}
+		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
+			section = strings.ToLower(strings.TrimSpace(line[1 : len(line)-1]))
+			continue
+		}
+		if section != "user" {
+			continue
+		}
+		k, v, ok := strings.Cut(line, "=")
+		if !ok || !strings.EqualFold(strings.TrimSpace(k), "default") {
+			continue
+		}
+		return strings.TrimSpace(v)
+	}
+	return ""
+}

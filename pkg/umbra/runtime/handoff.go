@@ -128,7 +128,9 @@ func (e *engine) handoff(ctx context.Context, in handoffIn, emit umbra.EventHand
 		}
 	}
 	post := &stageRun{e: e, env: env, emit: emit, runner: asUser(e.runner, acct.Name, acct.Home), mode: rep.Mode,
-		aiDir: filepath.Join(acct.Home, ".local", "share", "umbra", "ai"), envNow: func() umbra.Environment { return e.envFor(acct) }}
+		shell:    rep.Manifest.Shell,
+		aiDir:    filepath.Join(acct.Home, ".local", "share", "umbra", "ai"),
+		envNow:   func() umbra.Environment { return e.envFor(acct) }}
 	if in.run != nil {
 		post.logins, post.login, post.mdSources, post.aiTools, post.toolIDs = in.run.logins, in.run.login, in.run.mdSources, in.run.aiTools, in.run.toolIDs
 	}

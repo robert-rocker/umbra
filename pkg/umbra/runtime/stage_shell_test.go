@@ -147,6 +147,9 @@ func TestShellStageBashChangesNothing(t *testing.T) {
 			t.Fatalf("%s exists for a bash choice", p)
 		}
 	}
+	if _, err := os.Stat(filepath.Join(home, ".bashrc.d", "umbra.bash")); err != nil {
+		t.Fatalf("~/.bashrc.d/umbra.bash was not deployed: %v", err)
+	}
 }
 
 func TestShellStageFailureStopsTheRun(t *testing.T) {
@@ -362,5 +365,192 @@ func TestShellStageFailsWhenEtcShellsCannotBeRead(t *testing.T) {
 	}
 	if len(chshCalls(r.calls)) != 0 {
 		t.Fatal("chsh ran after the failure")
+	}
+}
+
+func TestShellStageZshInstallsPluginsAndDeploysModules(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		probe  stubProbe
+		pmTail string
+	}{
+		{
+			name:   "apt",
+			probe:  ubuntu,
+			pmTail: "apt-get install -y --no-install-recommends ",
+		},
+		{
+			name: "pacman",
+			probe: func() stubProbe {
+				p := ubuntu
+				p.files = map[string]string{"/etc/os-release": "ID=arch\n"}
+				p.bins = map[string]bool{"pacman": true, "git": true, "mise": true}
+				return p
+			}(),
+			pmTail: "pacman -S --needed --noconfirm ",
+		},
+		{
+			name: "dnf",
+			probe: func() stubProbe {
+				p := ubuntu
+				p.files = map[string]string{"/etc/os-release": "ID=fedora\n"}
+				p.bins = map[string]bool{"dnf": true, "git": true, "mise": true}
+				return p
+			}(),
+			pmTail: "dnf install -y ",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := &flakyRunner{}
+			tmp := t.TempDir()
+			probe := tc.probe
+			probe.user = true
+			probe.env = map[string]string{"USER": "robert"}
+			state := filepath.Join(tmp, "state")
+			home := filepath.Join(tmp, "home")
+			if err := os.MkdirAll(home, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			const localLine = "# my local zsh config\nexport LOCAL_ONLY=1\n"
+			if err := os.WriteFile(filepath.Join(home, ".zshrc.local"), []byte(localLine), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			eng := newTestEngine(t, probe, r, tmp, state)
+			rep, err := eng.Setup(withShell(umbra.ShellZsh, nil), umbra.SetupOptions{Mode: umbra.ModePersonal}, nil)
+			if err != nil || !rep.OK {
+				t.Fatalf("setup: %+v, %v", rep, err)
+			}
+			for _, pkg := range []string{"zsh", "zsh-autosuggestions", "zsh-syntax-highlighting"} {
+				wantSuffix := tc.pmTail + pkg
+				if !slices.ContainsFunc(r.calls, func(c string) bool { return strings.HasSuffix(c, wantSuffix) }) {
+					t.Errorf("missing package install %q; calls=%v", wantSuffix, r.calls)
+				}
+			}
+			zshrcBytes, err := os.ReadFile(filepath.Join(home, ".zshrc"))
+			if err != nil {
+				t.Fatalf("missing ~/.zshrc: %v", err)
+			}
+			zshrc := string(zshrcBytes)
+			// mise shims on PATH before tool checks / activate / starship / zoxide.
+			shimsIdx := strings.Index(zshrc, ".local/share/mise/shims")
+			actIdx := strings.Index(zshrc, "mise activate zsh")
+			starIdx := strings.Index(zshrc, "starship init zsh")
+			zoxIdx := strings.Index(zshrc, "zoxide init zsh")
+			if shimsIdx < 0 || actIdx < 0 || starIdx < 0 || zoxIdx < 0 ||
+				!(shimsIdx < actIdx && shimsIdx < starIdx && shimsIdx < zoxIdx) {
+				t.Fatalf("zshrc PATH order wrong:\n%s", zshrc)
+			}
+			// Every module listed in the loop must be deployed.
+			for _, line := range strings.Split(zshrc, "\n") {
+				if strings.HasPrefix(strings.TrimSpace(line), "for _zsh_module in ") {
+					list := strings.TrimPrefix(strings.TrimSpace(line), "for _zsh_module in ")
+					list = strings.TrimSuffix(list, "; do")
+					for _, mod := range strings.Fields(list) {
+						p := filepath.Join(home, ".config", "zsh", mod+".zsh")
+						if _, err := os.Stat(p); err != nil {
+							t.Errorf("zshrc sources module %q, but %s was not deployed: %v", mod, p, err)
+						}
+					}
+				}
+			}
+			fzfBytes, err := os.ReadFile(filepath.Join(home, ".config", "zsh", "fzf.zsh"))
+			if err != nil || !strings.Contains(string(fzfBytes), "source <(fzf --zsh)") {
+				t.Fatalf("fzf.zsh = %q, err=%v", fzfBytes, err)
+			}
+			plugBytes, err := os.ReadFile(filepath.Join(home, ".config", "zsh", "plugins.zsh"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			plugs := string(plugBytes)
+			autoIdx := strings.Index(plugs, "zsh-autosuggestions.zsh")
+			synIdx := strings.Index(plugs, "zsh-syntax-highlighting.zsh")
+			if autoIdx < 0 || synIdx < 0 || autoIdx >= synIdx {
+				t.Fatalf("plugins.zsh must source autosuggestions before syntax highlighting:\n%s", plugs)
+			}
+			colorsBytes, err := os.ReadFile(filepath.Join(home, ".config", "zsh", "colors.zsh"))
+			if err != nil || !strings.Contains(string(colorsBytes), "FZF_DEFAULT_OPTS") {
+				t.Fatalf("colors.zsh = %q, err=%v", colorsBytes, err)
+			}
+			localAfter, _ := os.ReadFile(filepath.Join(home, ".zshrc.local"))
+			if string(localAfter) != localLine {
+				t.Fatalf("~/.zshrc.local was modified: %q", localAfter)
+			}
+			// Re-run changes nothing.
+			rep2, err := eng.Setup(withShell(umbra.ShellZsh, nil), umbra.SetupOptions{Mode: umbra.ModePersonal}, nil)
+			if err != nil || !rep2.OK {
+				t.Fatalf("re-run: %+v, %v", rep2, err)
+			}
+			for _, s := range rep2.Stages {
+				if s.Name == umbra.StageConfig && s.Counts["configs_changed"] != 0 {
+					t.Fatalf("re-run changed %d configs", s.Counts["configs_changed"])
+				}
+			}
+		})
+	}
+}
+
+func TestShellStageBashDeploysUmbraBashAndMarkedHook(t *testing.T) {
+	r := &flakyRunner{}
+	eng, state := setupEngine(t, r)
+	home := filepath.Join(filepath.Dir(state), "home")
+	if err := os.MkdirAll(home, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const userLine = "export MY_CUSTOM=1\n"
+	if err := os.WriteFile(filepath.Join(home, ".bashrc"), []byte(userLine), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rep, err := eng.Setup(withShell(umbra.ShellBash, nil), umbra.SetupOptions{Mode: umbra.ModePersonal}, nil)
+	if err != nil || !rep.OK {
+		t.Fatalf("setup: %+v, %v", rep, err)
+	}
+	bashCfg, err := os.ReadFile(filepath.Join(home, ".bashrc.d", "umbra.bash"))
+	if err != nil {
+		t.Fatalf("missing umbra.bash: %v", err)
+	}
+	for _, want := range []string{".local/bin", ".local/share/mise/shims", "mise activate bash", "starship init bash", "zoxide init bash", `eval "$(fzf --bash)"`} {
+		if !strings.Contains(string(bashCfg), want) {
+			t.Errorf("umbra.bash missing %q:\n%s", want, bashCfg)
+		}
+	}
+	rcBytes, err := os.ReadFile(filepath.Join(home, ".bashrc"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rc := string(rcBytes)
+	if !strings.Contains(rc, userLine) {
+		t.Fatalf("user line lost from ~/.bashrc:\n%s", rc)
+	}
+	if strings.Count(rc, "# >>> umbra >>>") != 1 || strings.Count(rc, "# <<< umbra <<<") != 1 {
+		t.Fatalf("expected exactly one marked block in ~/.bashrc:\n%s", rc)
+	}
+	if !strings.Contains(rc, ".bashrc.d/umbra.bash") {
+		t.Fatalf("~/.bashrc does not source umbra.bash:\n%s", rc)
+	}
+	// Idempotent re-run.
+	rep2, err := eng.Setup(withShell(umbra.ShellBash, nil), umbra.SetupOptions{Mode: umbra.ModePersonal}, nil)
+	if err != nil || !rep2.OK {
+		t.Fatalf("re-run: %+v, %v", rep2, err)
+	}
+	for _, s := range rep2.Stages {
+		if s.Name == umbra.StageConfig && (s.Counts["configs_changed"] != 0 || s.Counts["os_hooks"] != 0) {
+			t.Fatalf("re-run was not idempotent: %+v", s.Counts)
+		}
+	}
+	rc2, _ := os.ReadFile(filepath.Join(home, ".bashrc"))
+	if string(rc2) != rc {
+		t.Fatalf("re-run altered ~/.bashrc:\n%s", rc2)
+	}
+	// Uninstall removes umbra.bash and the marked block while preserving user lines.
+	if _, err := eng.Uninstall(nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".bashrc.d", "umbra.bash")); !os.IsNotExist(err) {
+		t.Fatal("umbra.bash still exists after uninstall")
+	}
+	rc3Bytes, _ := os.ReadFile(filepath.Join(home, ".bashrc"))
+	rc3 := string(rc3Bytes)
+	if !strings.Contains(rc3, "export MY_CUSTOM=1") || strings.Contains(rc3, "# >>> umbra >>>") {
+		t.Fatalf("~/.bashrc after uninstall:\n%s", rc3)
 	}
 }

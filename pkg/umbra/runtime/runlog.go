@@ -66,3 +66,23 @@ func (l *runLog) Close() {
 	_ = l.f.Close()
 	l.f = nil
 }
+
+// AppendRunLog appends a single non-secret event line to an existing run log file.
+// It is a no-op when logPath is empty or cannot be opened.
+func AppendRunLog(logPath string, ev umbra.Event) {
+	if strings.TrimSpace(logPath) == "" {
+		return
+	}
+	f, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	ts := time.Now().UTC().Format("15:04:05")
+	msg := strings.Join(strings.Fields(ev.Message), " ")
+	if ev.Seconds > 0 {
+		fmt.Fprintf(f, "%s [%s] %s %s (%.1fs) %s\n", ts, ev.Phase, ev.ActionID, ev.Status, ev.Seconds, msg)
+	} else {
+		fmt.Fprintf(f, "%s [%s] %s %s %s\n", ts, ev.Phase, ev.ActionID, ev.Status, msg)
+	}
+}

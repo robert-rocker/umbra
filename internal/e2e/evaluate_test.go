@@ -125,3 +125,23 @@ func TestEvaluateReportsChecksThatDidNotRun(t *testing.T) {
 		}
 	}
 }
+
+func TestEvaluateChecksChosenShell(t *testing.T) {
+	for _, sh := range []string{"fish", "zsh", "bash"} {
+		ok := &Checks{ExpectedShell: sh, LoginShell: "/usr/bin/" + sh, DoctorOK: true, ClaudeMDKept: true, AgentsMDKept: true}
+		if fs := Evaluate(checked(ok), limits, false); len(fs) != 0 {
+			t.Fatalf("%s: expected pass, got %+v", sh, fs)
+		}
+		bad := &Checks{ExpectedShell: sh, LoginShell: "/usr/bin/sh", DoctorOK: true, ClaudeMDKept: true, AgentsMDKept: true}
+		fs := Evaluate(checked(bad), limits, false)
+		if len(fs) != 1 || !strings.Contains(fs[0].Detail, "not "+sh) {
+			t.Fatalf("%s mismatch: got %+v", sh, fs)
+		}
+	}
+	// Fallback to the report's manifest shell when ExpectedShell is unset.
+	rs := checked(&Checks{LoginShell: "/bin/zsh", DoctorOK: true, ClaudeMDKept: true, AgentsMDKept: true})
+	rs[0].Report.Manifest.Shell.Name = umbra.ShellZsh
+	if fs := Evaluate(rs, limits, false); len(fs) != 0 {
+		t.Fatalf("manifest shell fallback: got %+v", fs)
+	}
+}

@@ -111,7 +111,10 @@ t_ps1_ascii() {
 t_ps1_flow() {
   grep -q 'config\\powershell\\bootstrap.ps1' "$ROOT/install.ps1" &&
     grep -q 'raw.githubusercontent.com/.*main/install.sh' "$ROOT/install.ps1" &&
-    grep -q 'setup --theme' "$ROOT/install.ps1"
+    grep -q 'setup --theme' "$ROOT/install.ps1" &&
+    grep -q 'distro_restart' "$ROOT/install.ps1" &&
+    grep -q 'wsl.exe --terminate' "$ROOT/install.ps1" &&
+    grep -q 'Get-WslDefaultUser' "$ROOT/install.ps1"
 }
 
 # irm | iex runs install.ps1 in the person's session: an exit would close their window.
@@ -126,6 +129,12 @@ t_e2e_unregister() {
 t_e2e_runonce() {
   grep -q 'RunOnce' "$ROOT/scripts/e2e-wsl.ps1" &&
     ! grep -q 'run umbra.exe setup --resume --json and this script again' "$ROOT/scripts/e2e-wsl.ps1"
+}
+
+t_e2e_no_user_flag_after_terminate() {
+  grep -q 'wsl.exe --terminate' "$ROOT/scripts/e2e-wsl.ps1" &&
+    grep -q 'AllShells' "$ROOT/scripts/e2e-wsl.ps1" &&
+    grep -q 'expected_shell' "$ROOT/scripts/e2e-wsl.ps1"
 }
 
 t_public_files() {
@@ -149,6 +158,7 @@ check "install.ps1 never exits" t_ps1_no_exit
 check "install.ps1 never changes the execution policy" t_ps1_no_policy
 check "e2e-wsl.ps1 unregisters only a distro this run installed" t_e2e_unregister
 check "e2e-wsl.ps1 knows RunOnce resumes interactively" t_e2e_runonce
+check "e2e-wsl.ps1 terminates and checks fresh login across shells" t_e2e_no_user_flag_after_terminate
 check "LICENSE, SECURITY.md and the README's public sections are at the root" t_public_files
 check "umbra-tui installed" t_tui_installed
 check "args pass through" t_args

@@ -394,6 +394,24 @@ func (r *stageRun) config(context.Context) stages.Outcome {
 				continue
 			}
 			r.send("os", act.ID, "ok", dest)
+		case "os:bash-bashrc":
+			dest := r.e.expandDest(r.env, act.Target)
+			if r.opts.DryRun {
+				out.Counts["os_hooks"]++
+				r.send("os", act.ID, "dry-run", dest)
+				continue
+			}
+			changed, err := deploy.UpsertMarkedBlock(dest, deploy.DefaultMarkerStart, deploy.DefaultMarkerEnd,
+				`[ -f "$HOME/.bashrc.d/umbra.bash" ] && . "$HOME/.bashrc.d/umbra.bash"`)
+			if err != nil {
+				r.send("os", act.ID, "fail", err.Error())
+				out.Failures = append(out.Failures, fmt.Sprintf("%s: %v", act.ID, err))
+				continue
+			}
+			if changed {
+				out.Counts["os_hooks"]++
+			}
+			r.send("os", act.ID, "ok", dest)
 		}
 	}
 	return out

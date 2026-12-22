@@ -2,12 +2,14 @@ package winsys
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"regexp"
 	"strings"
 
 	"github.com/robert-rocker/umbra/brand"
+	"github.com/robert-rocker/umbra/internal/sysuser"
 	"github.com/robert-rocker/umbra/internal/tokens"
 	"github.com/robert-rocker/umbra/pkg/umbra"
 )
@@ -31,6 +33,12 @@ type fragmentDoc struct {
 // Fragment builds the Windows Terminal JSON fragment: the three Umbra schemes (from the
 // generated tokens) and one profile for distro that uses the variant's scheme and face.
 func Fragment(distro string, variant umbra.ThemeVariant, face string) ([]byte, error) {
+	return FragmentWithUser(distro, "", variant, face)
+}
+
+// FragmentWithUser builds the Windows Terminal JSON fragment, pinning -u <user> in the WSL
+// command line when user is non-empty so the profile does not depend on /etc/wsl.conf booting.
+func FragmentWithUser(distro, user string, variant umbra.ThemeVariant, face string) ([]byte, error) {
 	tm, err := tokens.Parse(brand.TokensJSON)
 	if err != nil {
 		return nil, err
@@ -54,10 +62,22 @@ func Fragment(distro string, variant umbra.ThemeVariant, face string) ([]byte, e
 		return nil, fmt.Errorf("unknown theme variant %q", variant)
 	}
 	profileName := "Umbra · " + distro
-	cmd := "wsl.exe -d " + distro + " --cd ~"
+	var cmd string
 	if distro == "powershell" {
 		profileName = "Umbra · PowerShell 7"
 		cmd = "pwsh.exe -NoLogo"
+	} else {
+		if strings.ContainsAny(distro, `'"`) {
+			return nil, fmt.Errorf("distro name %q cannot hold a quote (' or \")", distro)
+		}
+		if user != "" {
+			if err := sysuser.CheckName(user); err != nil {
+				return nil, err
+			}
+			cmd = "wsl.exe -d " + distro + " -u " + user + " --cd ~"
+		} else {
+			cmd = "wsl.exe -d " + distro + " --cd ~"
+		}
 	}
 	doc.Profiles = []fragmentProfile{{
 		Name:        profileName,
@@ -70,6 +90,65 @@ func Fragment(distro string, variant umbra.ThemeVariant, face string) ([]byte, e
 		return nil, err
 	}
 	return append(b, '\n'), nil
+}
+
+// UpdateFragmentUser rewrites the matching distro profile's commandline in umbra.json to
+// `wsl.exe -d <distro> -u <user> --cd ~`, preserving all other fields and schemes.
+// It is a no-op when umbra.json does not exist.
+func UpdateFragmentUser(localAppData, distro, user string) error {
+	if err := sysuser.CheckName(user); err != nil {
+		return err
+	}
+	if strings.ContainsAny(distro, `'"`) {
+		return fmt.Errorf("distro name %q cannot hold a quote (' or \")", distro)
+	}
+	p := winJoin(fragmentDir(localAppData), "umbra.json")
+	raw, err := os.ReadFile(p)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read fragment: %w", err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return fmt.Errorf("parse fragment: %w", err)
+	}
+	profiles, _ := doc["profiles"].([]any)
+	prefix := "wsl.exe -d " + distro + " "
+	wantCmd := "wsl.exe -d " + distro + " -u " + user + " --cd ~"
+	changed := false
+	for _, entry := range profiles {
+		prof, ok := entry.(map[string]any)
+		if !ok {
+			continue
+		}
+		cmd, _ := prof["commandline"].(string)
+		if strings.HasPrefix(cmd, prefix) {
+			if cmd != wantCmd {
+				prof["commandline"] = wantCmd
+				changed = true
+			}
+		}
+	}
+	if !changed {
+		return nil
+	}
+	b, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		return fmt.Errorf("encode fragment: %w", err)
+	}
+	b = append(b, '\n')
+	tmp := p + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+		_ = os.Remove(tmp)
+		return fmt.Errorf("write fragment: %w", err)
+	}
+	if err := os.Rename(tmp, p); err != nil {
+		_ = os.Remove(tmp)
+		return fmt.Errorf("commit fragment: %w", err)
+	}
+	return nil
 }
 
 func fragmentDir(localAppData string) string {
