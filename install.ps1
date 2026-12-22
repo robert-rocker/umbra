@@ -818,11 +818,13 @@ function Invoke-UmbraWindowsInstaller {
         $slot1 = ""
         $slot2 = ""
         if ($Banner) {
-            $chip = Format-Chip $Pal $Banner.Level
+            $chip = Format-Chip $Pal $Banner["Level"]
             $chipW = Get-PlainLen $chip
-            $slot1 = "  $chip$bg $fg$($Banner.Line1)"
-            if ($Banner.Line2 -or $Banner.Line2Info) {
-                $slot2 = (" " * (3 + $chipW)) + "$mut$($Banner.Line2)$inf$($Banner.Line2Info)"
+            $slot1 = "  $chip$bg $fg$($Banner['Line1'])"
+            $line2 = if ($Banner.ContainsKey("Line2")) { $Banner["Line2"] } else { "" }
+            $line2Info = if ($Banner.ContainsKey("Line2Info")) { $Banner["Line2Info"] } else { "" }
+            if ($line2 -or $line2Info) {
+                $slot2 = (" " * (3 + $chipW)) + "$mut$line2$inf$line2Info"
             }
         }
         $s1Pad = " " * [Math]::Max(0, $W - (Get-PlainLen $slot1))
