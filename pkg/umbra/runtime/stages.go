@@ -246,7 +246,7 @@ func (r *stageRun) replacedNames() map[string][]string {
 			continue
 		}
 		id := toolID(act.ID)
-		spec, ok := toolSpecOf(r.e.bundle.Tools.Tools, id)
+		spec, ok := r.e.toolSpec(id)
 		if !ok {
 			continue
 		}
@@ -423,8 +423,7 @@ func (r *stageRun) config(ctx context.Context) stages.Outcome {
 				out.Counts["plugins"] = n
 			}
 		}
-		RefreshShellCache(ctx, r.cmds(), r.env.HomeDir, false)
-		_ = RefreshCommandHints(r.env.HomeDir, r.e.bundle.Tools.Tools)
+		r.e.refreshShellArtifacts(ctx, r.cmds(), r.env.HomeDir)
 	}
 	return out
 }

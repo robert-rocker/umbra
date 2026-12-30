@@ -27,15 +27,12 @@ func runPrompt(args []string, stdout, stderr io.Writer, newEng engineFactory) in
 	case "list":
 		fs := flag.NewFlagSet("prompt list", flag.ContinueOnError)
 		fs.SetOutput(stderr)
-		jsonOut := fs.Bool("json", false, "emit machine-readable JSON")
-		manifestDir := fs.String("manifest-dir", "", "override embedded manifests")
-		homeDir := fs.String("home-dir", "", "override target home directory")
-		stateDir := fs.String("state-dir", "", "override state directory")
+		cf := bindCommonFlags(fs, false, true)
 		if err := fs.Parse(rest); err != nil {
 			return 2
 		}
 		active := umbra.PromptEclipse
-		if eng, err := newEng(runtime.Options{ManifestDir: *manifestDir, HomeDir: *homeDir, StateDir: *stateDir}); err == nil {
+		if eng, err := newEng(cf.options()); err == nil {
 			if m, ok, err := eng.LoadSetupManifest(); err == nil && ok && m.Prompt != "" {
 				active = m.Prompt
 			}
@@ -46,7 +43,7 @@ func runPrompt(args []string, stdout, stderr io.Writer, newEng engineFactory) in
 			{"id": string(umbra.PromptCapsule), "description": "Modern Nerd Font rounded pills", "active": active == umbra.PromptCapsule},
 			{"id": string(umbra.PromptOrbit), "description": "Single-line high-density with [work]/[personal] badge", "active": active == umbra.PromptOrbit},
 		}
-		if *jsonOut {
+		if cf.json() {
 			return writeJSON(stdout, stderr, map[string]any{"active": active, "styles": styles})
 		}
 		for _, s := range styles {
@@ -61,10 +58,7 @@ func runPrompt(args []string, stdout, stderr io.Writer, newEng engineFactory) in
 	case "set":
 		fs := flag.NewFlagSet("prompt set", flag.ContinueOnError)
 		fs.SetOutput(stderr)
-		jsonOut := fs.Bool("json", false, "emit machine-readable JSON")
-		manifestDir := fs.String("manifest-dir", "", "override embedded manifests")
-		homeDir := fs.String("home-dir", "", "override target home directory")
-		stateDir := fs.String("state-dir", "", "override state directory")
+		cf := bindCommonFlags(fs, false, true)
 		if err := fs.Parse(rest); err != nil {
 			return 2
 		}
@@ -82,11 +76,7 @@ func runPrompt(args []string, stdout, stderr io.Writer, newEng engineFactory) in
 			fmt.Fprintf(stderr, "umbra prompt set: %v\n", err)
 			return 2
 		}
-		return applyPromptOrTheme(style, "", *jsonOut, runtime.Options{
-			ManifestDir: *manifestDir,
-			HomeDir:     *homeDir,
-			StateDir:    *stateDir,
-		}, stdout, stderr, newEng, "umbra prompt set")
+		return applyPromptOrTheme(style, "", cf.json(), cf.options(), stdout, stderr, newEng, "umbra prompt set")
 
 	default:
 		fmt.Fprintf(stderr, "umbra prompt: unknown subcommand %q (list or set <style>)\n", sub)

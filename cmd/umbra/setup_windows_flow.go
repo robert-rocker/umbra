@@ -73,6 +73,7 @@ var (
 type windowsSetupFlags struct {
 	distro, name, manifest                  string
 	theme                                   umbra.ThemeVariant
+	prompt                                  umbra.PromptStyle
 	resume, noTerminal, json, passwordStdin bool
 	opts                                    runtime.Options
 }
@@ -181,9 +182,12 @@ func runWindowsSetup(f windowsSetupFlags, stdout, stderr io.Writer, newEng engin
 		if f.resume {
 			argv = append(argv, "--resume")
 		}
-		// --theme preselects the Theme screen; --no-terminal is not passed: the Terminal screen asks.
+		// --theme and --prompt preselect those screens; --no-terminal is not passed: the Terminal screen asks.
 		if f.theme != "" {
 			argv = append(argv, "--theme", string(f.theme))
+		}
+		if f.prompt != "" {
+			argv = append(argv, "--prompt", string(f.prompt))
 		}
 		rc, err := execProgram(tui, argv)
 		switch {
@@ -296,7 +300,7 @@ func runWindowsSetup(f windowsSetupFlags, stdout, stderr io.Writer, newEng engin
 		}
 	}
 
-	script, err := handoffScript(assigns, theme, distro, manifest != nil, passwordStdin)
+	script, err := handoffScript(assigns, theme, f.prompt, distro, manifest != nil, passwordStdin)
 	if err != nil {
 		fmt.Fprintf(stderr, "umbra setup: %v\n", err)
 		return 2
@@ -416,9 +420,14 @@ func handoffAssignments() ([]string, error) {
 // handoffScript is the POSIX sh the distro runs as root: fetch install.sh, then run it with
 // bash (it is a bash script: pipefail) and `setup`. Every value sits in single quotes and
 // holds no quote; the script has no double quote.
-func handoffScript(assigns []string, theme umbra.ThemeVariant, distroName string, manifest, passwordStdin bool) (string, error) {
+func handoffScript(assigns []string, theme umbra.ThemeVariant, prompt umbra.PromptStyle, distroName string, manifest, passwordStdin bool) (string, error) {
 	if err := shellQuotable("the theme", string(theme)); err != nil {
 		return "", err
+	}
+	if prompt != "" {
+		if err := shellQuotable("the prompt", string(prompt)); err != nil {
+			return "", err
+		}
 	}
 	if distroName != "" {
 		if err := shellQuotable("the distro name", distroName); err != nil {
@@ -435,6 +444,9 @@ func handoffScript(assigns []string, theme umbra.ThemeVariant, distroName string
 		b.WriteString("UMBRA_DISTRO_NAME='" + distroName + "' ")
 	}
 	b.WriteString("bash $f setup --theme '" + string(theme) + "'")
+	if prompt != "" {
+		b.WriteString(" --prompt '" + string(prompt) + "'")
+	}
 	if manifest {
 		b.WriteString(" --manifest " + distroManifest)
 	}

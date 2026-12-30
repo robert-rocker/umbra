@@ -43,13 +43,11 @@ func (r *stageRun) loginsStage(ctx context.Context) stages.Outcome {
 		out.Counts["logins"] = len(r.logins)
 		return out
 	}
-	cat := r.e.bundle.Tools.Tools
 	for _, id := range r.logins {
-		i := slices.IndexFunc(cat, func(t domain.ToolSpec) bool { return t.ID == id })
-		if i < 0 || len(cat[i].Login) == 0 {
+		spec, ok := r.e.toolSpec(id)
+		if !ok || len(spec.Login) == 0 {
 			continue // normalizeManifest refused it already
 		}
-		spec := cat[i]
 		if !slices.Contains(r.toolIDs, id) {
 			msg := id + ": not part of this setup's tools, log in after installing it"
 			r.send("logins", id, "warn", msg)
@@ -182,8 +180,8 @@ func (r *stageRun) fetchPrivateSources(ctx context.Context, sources []umbra.MDSo
 		return
 	}
 	check := []string{"gh", "auth", "status"}
-	if i := slices.IndexFunc(r.e.bundle.Tools.Tools, func(t domain.ToolSpec) bool { return t.ID == "gh" }); i >= 0 && len(r.e.bundle.Tools.Tools[i].LoginCheck) > 0 {
-		check = r.e.bundle.Tools.Tools[i].LoginCheck
+	if spec, ok := r.e.toolSpec("gh"); ok && len(spec.LoginCheck) > 0 {
+		check = spec.LoginCheck
 	}
 	if _, err := r.cmds().Run(ctx, check[0], check[1:]...); err != nil {
 		for _, f := range todo {

@@ -486,11 +486,19 @@ func (e *engine) windowsTerminal(ctx context.Context, m umbra.WindowsManifest, r
 	if !font.Installed {
 		rep.FontReason = font.Reason
 	}
-	data, err := winsys.Fragment(rep.Distro, m.Theme, font.Face)
+	var data []byte
+	var err error
+	var fragPath string
+	if rep.Distro == "powershell" {
+		data, err = winsys.Fragment(rep.Distro, m.Theme, font.Face)
+	} else {
+		guids := winsys.DiscoverWSLProfileGUIDs(lad, e.probe.Getenv("ProgramData"), rep.Distro)
+		data, err = winsys.FragmentWithGUIDs(rep.Distro, "", m.Theme, font.Face, guids)
+	}
 	if err != nil {
 		return "fail", err.Error()
 	}
-	fragPath, err := winsys.WriteFragment(lad, data)
+	fragPath, err = winsys.WriteDistroFragment(lad, rep.Distro, data)
 	if err != nil {
 		return "fail", err.Error()
 	}

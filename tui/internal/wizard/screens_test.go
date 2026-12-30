@@ -606,7 +606,7 @@ func TestWorkRerunKeepsTheIdsTheModeHides(t *testing.T) {
 
 func TestEveryStringIsUsed(t *testing.T) {
 	src := ""
-	for _, f := range []string{"wizard.go", "screens.go", "screens_input.go", "screens_review.go", "screens_redesign.go", "chrome.go", "run.go"} {
+	for _, f := range []string{"wizard.go", "specs.go", "screens.go", "screens_input.go", "screens_review.go", "screens_redesign.go", "chrome.go", "run.go"} {
 		b, err := os.ReadFile(f)
 		if err != nil {
 			t.Fatal(err)

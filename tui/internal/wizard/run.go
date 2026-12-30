@@ -1,9 +1,14 @@
 package wizard
 
 import (
+	"bufio"
 	"context"
+	"errors"
 	"fmt"
+	"io"
+	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 
@@ -161,12 +166,140 @@ func tick() tea.Cmd {
 	return tea.Tick(time.Second, func(t time.Time) tea.Msg { return tickMsg(t) })
 }
 
+// ghLoginExec wraps interactive `gh auth login` so declining stops immediately without entering
+// `gh`'s device-code flow, avoids `gh`'s confusing Git-credential sub-prompt by running
+// `gh auth setup-git` after OAuth succeeds, and provides a Windows browser opener on WSL.
+type ghLoginExec struct {
+	argv   []string
+	stdin  io.Reader
+	stdout io.Writer
+	stderr io.Writer
+	runCmd func(argv []string, in io.Reader, out, errOut io.Writer) error
+}
+
+func (g *ghLoginExec) SetStdin(r io.Reader)  { g.stdin = r }
+func (g *ghLoginExec) SetStdout(w io.Writer) { g.stdout = w }
+func (g *ghLoginExec) SetStderr(w io.Writer) { g.stderr = w }
+
+func (g *ghLoginExec) Run() error {
+	out := g.stdout
+	if out == nil {
+		out = io.Discard
+	}
+	errOut := g.stderr
+	if errOut == nil {
+		errOut = io.Discard
+	}
+	fmt.Fprint(out, "\nUmbra · GitHub Sign-In\nAuthenticate Git & GitHub CLI in your browser now? [Y/n]: ")
+	if g.stdin == nil {
+		fmt.Fprintln(out, "Skipped GitHub authentication (run 'gh auth login' anytime).")
+		return errors.New("skipped by user")
+	}
+	line, err := bufio.NewReader(g.stdin).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		fmt.Fprintln(out, "Skipped GitHub authentication (run 'gh auth login' anytime).")
+		return errors.New("skipped by user")
+	}
+	ans := strings.ToLower(strings.TrimSpace(line))
+	if errors.Is(err, io.EOF) && ans == "" {
+		fmt.Fprintln(out, "Skipped GitHub authentication (run 'gh auth login' anytime).")
+		return errors.New("skipped by user")
+	}
+	if ans == "n" || ans == "no" {
+		fmt.Fprintln(out, "Skipped GitHub authentication (run 'gh auth login' anytime).")
+		return errors.New("skipped by user")
+	}
+
+	prefix := ghCommandPrefix(g.argv)
+	envArgs, cleanup := wslBrowserEnvArgs()
+	if cleanup != nil {
+		defer cleanup()
+	}
+	runner := g.runCmd
+	if runner == nil {
+		runner = func(argv []string, in io.Reader, w, ew io.Writer) error {
+			c := exec.Command(argv[0], argv[1:]...)
+			c.Stdin, c.Stdout, c.Stderr = in, w, ew
+			return c.Run()
+		}
+	}
+	loginArgv := append(append(slices.Clone(prefix), envArgs...), "gh", "auth", "login", "--hostname", "github.com", "--web")
+	if err := runner(loginArgv, g.stdin, out, errOut); err != nil {
+		return err
+	}
+	setupGitArgv := append(slices.Clone(prefix), "gh", "auth", "setup-git", "--hostname", "github.com")
+	_ = runner(setupGitArgv, g.stdin, out, errOut)
+	return nil
+}
+
+// ghCommandPrefix extracts any wrapper prefix before "gh" (e.g. ["runuser", "-u", "user", "--"]).
+func ghCommandPrefix(argv []string) []string {
+	for i, a := range argv {
+		if a == "gh" || strings.HasSuffix(a, "/gh") {
+			return slices.Clone(argv[:i])
+		}
+	}
+	return nil
+}
+
+func isWSLHost() bool {
+	if os.Getenv("WSL_DISTRO_NAME") != "" {
+		return true
+	}
+	_, err := os.Stat("/proc/sys/fs/binfmt_misc/WSLInterop")
+	return err == nil
+}
+
+func wslBrowserEnvArgs() ([]string, func()) {
+	if !isWSLHost() {
+		return nil, nil
+	}
+	if _, err := exec.LookPath("xdg-open"); err == nil {
+		return nil, nil
+	}
+	if _, err := exec.LookPath("wslview"); err == nil {
+		return nil, nil
+	}
+	if _, err := os.Stat("/mnt/c/Windows/System32/cmd.exe"); err != nil {
+		return nil, nil
+	}
+	f, err := os.CreateTemp("", "umbra-wsl-open-*.sh")
+	if err != nil {
+		return nil, nil
+	}
+	script := "#!/bin/sh\n/mnt/c/Windows/System32/cmd.exe /c start \"\" \"$1\" >/dev/null 2>&1\n"
+	if _, err := f.WriteString(script); err != nil {
+		_ = f.Close()
+		_ = os.Remove(f.Name())
+		return nil, nil
+	}
+	_ = f.Close()
+	_ = os.Chmod(f.Name(), 0o755)
+	p := f.Name()
+	return []string{"env", "GH_BROWSER=" + p, "BROWSER=" + p}, func() { _ = os.Remove(p) }
+}
+
+func isGHLoginCommand(argv []string) bool {
+	for i := 0; i+2 < len(argv); i++ {
+		if (argv[i] == "gh" || strings.HasSuffix(argv[i], "/gh")) && argv[i+1] == "auth" && argv[i+2] == "login" {
+			return true
+		}
+	}
+	return false
+}
+
 // loginCmd runs one login as its own process on the person's terminal and answers the callback
 // that is waiting for it. The command is an argv: it is never joined into a shell string.
 func (m Model) loginCmd(msg loginMsg) tea.Cmd {
 	if len(msg.step.Command) == 0 {
 		msg.reply <- fmt.Errorf("login %s: no command", msg.step.ID)
 		return nil
+	}
+	if m.execFn == nil && msg.step.ID == "gh" && isGHLoginCommand(msg.step.Command) {
+		return tea.Exec(&ghLoginExec{argv: msg.step.Command}, func(err error) tea.Msg {
+			msg.reply <- err
+			return loginDoneMsg{}
+		})
 	}
 	c := exec.Command(msg.step.Command[0], msg.step.Command[1:]...)
 	run := m.execFn

@@ -80,62 +80,85 @@ func (m *Model) initAI() {
 	}
 }
 
+type choiceItem struct{ label, desc string }
+
+func (m Model) viewChoice(b *strings.Builder, st palette.Styles, title string, items []choiceItem, sel int) {
+	b.WriteString(st.Title.Render(title) + "\n\n")
+	for i, it := range items {
+		m.writeOption(b, st, i == sel, it.label, it.desc)
+	}
+	if m.width < 60 || m.height < 16 {
+		b.WriteString("\n" + st.Muted.Render(m.tr.HelpNav))
+	}
+}
+
+// updateChoice applies cursor keys to cur and returns (nextCur, committed, wentBack).
+func updateChoice(key string, cur, n int) (next int, commit, back bool) {
+	switch key {
+	case "up", "k", "down", "j":
+		return moveCursor(key, cur, n), false, false
+	case "enter":
+		return cur, true, false
+	case "esc":
+		return cur, false, true
+	}
+	return cur, false, false
+}
+
 // ---- Mode ----
 
 func (m Model) updateMode(key string) (tea.Model, tea.Cmd) {
-	switch key {
-	case "up", "k", "down", "j":
-		m.modeIdx = moveCursor(key, m.modeIdx, len(modeOptions))
-	case "enter":
-		m = m.next()
-	case "esc":
-		m = m.back()
+	next, commit, back := updateChoice(key, m.modeIdx, len(modeOptions))
+	m.modeIdx = next
+	if commit {
+		return m.next(), nil
+	}
+	if back {
+		return m.backWithTrans()
 	}
 	return m, nil
 }
 
 func (m Model) viewMode(b *strings.Builder, st palette.Styles) {
-	b.WriteString(st.Title.Render(m.tr.ModeTitle) + "\n\n")
-	m.writeOption(b, st, m.modeIdx == 0, m.tr.PersonalLabel, m.tr.PersonalDesc)
-	m.writeOption(b, st, m.modeIdx == 1, m.tr.WorkLabel, m.tr.WorkDesc)
-	if m.width < 60 || m.height < 16 {
-		b.WriteString("\n" + st.Muted.Render(m.tr.HelpNav))
-	}
+	m.viewChoice(b, st, m.tr.ModeTitle, []choiceItem{
+		{m.tr.PersonalLabel, m.tr.PersonalDesc},
+		{m.tr.WorkLabel, m.tr.WorkDesc},
+	}, m.modeIdx)
 }
 
 // ---- Shell ----
 
 func (m Model) updateShell(key string) (tea.Model, tea.Cmd) {
-	switch key {
-	case "up", "k", "down", "j":
-		m.cur = moveCursor(key, m.cur, len(m.shells()))
-	case "enter":
-		m.man.Shell.Name = m.shells()[m.cur]
-		m = m.next()
-	case "esc":
-		m = m.back()
+	shells := m.shells()
+	next, commit, back := updateChoice(key, m.cur, len(shells))
+	m.cur = next
+	if commit {
+		m.man.Shell.Name = shells[m.cur]
+		return m.next(), nil
+	}
+	if back {
+		return m.backWithTrans()
 	}
 	return m, nil
 }
 
 func (m Model) viewShell(b *strings.Builder, st palette.Styles) {
-	b.WriteString(st.Title.Render(m.tr.ShellTitle) + "\n\n")
-	for i, s := range m.shells() {
-		m.writeOption(b, st, i == m.cur, string(s), "")
+	shells := m.shells()
+	items := make([]choiceItem, len(shells))
+	for i, s := range shells {
+		items[i] = choiceItem{label: string(s)}
 	}
-	if m.width < 60 || m.height < 16 {
-		b.WriteString("\n" + st.Muted.Render(m.tr.HelpNav))
-	}
+	m.viewChoice(b, st, m.tr.ShellTitle, items, m.cur)
 }
 
 // ---- Profile ----
 
 func (m Model) updateProfile(key string) (tea.Model, tea.Cmd) {
-	switch key {
-	case "up", "k", "down", "j":
-		m.cur = moveCursor(key, m.cur, len(m.profiles()))
-	case "enter":
-		p := m.profiles()[m.cur]
+	profiles := m.profiles()
+	next, commit, back := updateChoice(key, m.cur, len(profiles))
+	m.cur = next
+	if commit {
+		p := profiles[m.cur]
 		m.man.Profile = p
 		if p != m.tickProf { // a new profile starts from its own tools, without the old deltas
 			m.tickProf = p
@@ -145,94 +168,47 @@ func (m Model) updateProfile(key string) (tea.Model, tea.Cmd) {
 				m.initAI()
 			}
 		}
-		m = m.next()
-	case "esc":
-		m = m.back()
+		return m.next(), nil
+	}
+	if back {
+		return m.backWithTrans()
 	}
 	return m, nil
 }
 
 func (m Model) viewProfile(b *strings.Builder, st palette.Styles) {
-	b.WriteString(st.Title.Render(m.tr.ProfileTitle) + "\n\n")
 	desc := map[umbra.Profile]string{
 		umbra.ProfileMinimal: m.tr.ProfileMinimal, umbra.ProfileDefault: m.tr.ProfileDefault, umbra.ProfileFull: m.tr.ProfileFull,
 	}
-	for i, p := range m.profiles() {
-		m.writeOption(b, st, i == m.cur, string(p), desc[p])
+	profiles := m.profiles()
+	items := make([]choiceItem, len(profiles))
+	for i, p := range profiles {
+		items[i] = choiceItem{label: string(p), desc: desc[p]}
 	}
-	if m.width < 60 || m.height < 16 {
-		b.WriteString("\n" + st.Muted.Render(m.tr.HelpNav))
-	}
-}
-
-// ---- Tools ----
-
-func (m Model) updateTools(key string) (tea.Model, tea.Cmd) {
-	tools := m.catalogTools(false)
-	switch key {
-	case "up", "k", "down", "j":
-		m.cur = moveCursor(key, m.cur, len(tools))
-	case "space", " ", "x":
-		if m.cur < len(tools) {
-			m.ticks = cloneTicks(m.ticks)
-			m.ticks[tools[m.cur].ID] = !m.ticks[tools[m.cur].ID]
-		}
-	case "enter":
-		// Only the difference from the profile is stored, never the profile's own list.
-		var d umbra.ToolDelta
-		for _, t := range tools {
-			switch on, in := m.ticks[t.ID], inProfile(t, m.man.Profile); {
-			case on && !in:
-				d.Add = append(d.Add, t.ID)
-			case !on && in:
-				d.Remove = append(d.Remove, t.ID)
-			}
-		}
-		d.Add = append(d.Add, m.hiddenIDs(m.man.Tools.Add, false)...)
-		d.Remove = append(d.Remove, m.hiddenIDs(m.man.Tools.Remove, false)...)
-		m.man.Tools = d
-		m = m.next()
-	case "esc":
-		m = m.back()
-	}
-	return m, nil
-}
-
-func (m Model) viewTools(b *strings.Builder, st palette.Styles) {
-	b.WriteString(st.Title.Render(m.tr.ToolsTitle) + "\n\n")
-	var items []checkItem
-	for _, t := range m.catalogTools(false) {
-		items = append(items, checkItem{t.ID, t.Description, m.ticks[t.ID]})
-	}
-	m.writeChecks(b, st, items)
-	if m.width < 60 || m.height < 16 {
-		b.WriteString("\n" + st.Muted.Render(m.tr.HelpTicks))
-	}
+	m.viewChoice(b, st, m.tr.ProfileTitle, items, m.cur)
 }
 
 // ---- Theme ----
 
 func (m Model) updateTheme(key string) (tea.Model, tea.Cmd) {
-	switch key {
-	case "up", "k", "down", "j":
-		m.themeIdx = moveCursor(key, m.themeIdx, len(themeOptions))
-	case "enter":
+	next, commit, back := updateChoice(key, m.themeIdx, len(themeOptions))
+	m.themeIdx = next
+	if commit {
 		m.man.Theme = themeOptions[m.themeIdx]
-		m = m.next()
-	case "esc":
-		m = m.back()
+		return m.next(), nil
+	}
+	if back {
+		return m.backWithTrans()
 	}
 	return m, nil
 }
 
 func (m Model) viewTheme(b *strings.Builder, st palette.Styles) {
-	b.WriteString(st.Title.Render(m.tr.ThemeTitle) + "\n\n")
-	m.writeOption(b, st, m.themeIdx == 0, "umbra", m.tr.UmbraDesc)
-	m.writeOption(b, st, m.themeIdx == 1, "void", m.tr.VoidDesc)
-	m.writeOption(b, st, m.themeIdx == 2, "lux", m.tr.LuxDesc)
-	if m.width < 60 || m.height < 16 {
-		b.WriteString("\n" + st.Muted.Render(m.tr.HelpNav))
-	}
+	m.viewChoice(b, st, m.tr.ThemeTitle, []choiceItem{
+		{"umbra", m.tr.UmbraDesc},
+		{"void", m.tr.VoidDesc},
+		{"lux", m.tr.LuxDesc},
+	}, m.themeIdx)
 }
 
 // ---- Prompt ----
@@ -246,36 +222,35 @@ func (m Model) prompts() []umbra.PromptStyle {
 
 func (m Model) updatePrompt(key string) (tea.Model, tea.Cmd) {
 	opts := m.prompts()
-	switch key {
-	case "up", "k", "down", "j":
-		m.promptIdx = moveCursor(key, m.promptIdx, len(opts))
-	case "enter":
+	next, commit, back := updateChoice(key, m.promptIdx, len(opts))
+	m.promptIdx = next
+	if commit {
 		m.man.Prompt = opts[m.promptIdx]
 		return m.nextWithTrans()
-	case "esc":
+	}
+	if back {
 		return m.backWithTrans()
 	}
 	return m, nil
 }
 
 func (m Model) viewPrompt(b *strings.Builder, st palette.Styles) {
-	b.WriteString(st.Title.Render(m.tr.PromptTitle) + "\n\n")
 	desc := map[umbra.PromptStyle]string{
 		umbra.PromptEclipse: m.tr.EclipseDesc,
 		umbra.PromptZen:     m.tr.ZenDesc,
 		umbra.PromptCapsule: m.tr.CapsuleDesc,
 		umbra.PromptOrbit:   m.tr.OrbitDesc,
 	}
-	for i, p := range m.prompts() {
+	opts := m.prompts()
+	items := make([]choiceItem, len(opts))
+	for i, p := range opts {
 		label := string(p)
 		if p == umbra.PromptCapsule {
 			label += " (Nerd Font)"
 		}
-		m.writeOption(b, st, i == m.promptIdx, label, desc[p])
+		items[i] = choiceItem{label: label, desc: desc[p]}
 	}
-	if m.width < 60 || m.height < 16 {
-		b.WriteString("\n" + st.Muted.Render(m.tr.HelpNav))
-	}
+	m.viewChoice(b, st, m.tr.PromptTitle, items, m.promptIdx)
 }
 
 // ---- AI tools ----
@@ -369,6 +344,10 @@ func (m Model) updateGH(key string) (tea.Model, tea.Cmd) {
 	switch key {
 	case "space", " ", "x", "up", "down", "k", "j":
 		m.ghLogin = !m.ghLogin
+	case "y", "Y":
+		m.ghLogin = true
+	case "n", "N":
+		m.ghLogin = false
 	case "enter":
 		m.man.Logins = m.logins(m.ghLogin)
 		m = m.next()
@@ -382,9 +361,11 @@ func (m Model) updateGH(key string) (tea.Model, tea.Cmd) {
 
 func (m Model) viewGH(b *strings.Builder, st palette.Styles) {
 	b.WriteString(st.Title.Render(m.tr.GHTitle) + "\n\n")
-	m.writeChecks(b, st, []checkItem{{"gh", m.tr.GHDesc, m.ghLogin}})
+	m.writeRadioOption(b, st, m.ghLogin, "Sign in to GitHub now (gh)", m.tr.GHDesc)
+	b.WriteString("\n")
+	m.writeRadioOption(b, st, !m.ghLogin, "Skip for now", "Do not authenticate now; run 'gh auth login' anytime later")
 	if m.width < 60 || m.height < 16 {
-		b.WriteString("\n" + st.Muted.Render(m.tr.HelpTicks))
+		b.WriteString("\n" + st.Muted.Render(m.tr.HelpNav))
 	}
 }
 

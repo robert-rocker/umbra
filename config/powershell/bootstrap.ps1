@@ -1,4 +1,4 @@
-﻿# Purpose: Idempotent bootstrapper for Umbra PowerShell 7 environment.
+# Purpose: Idempotent bootstrapper for Umbra PowerShell 7 environment.
 # Installs packages from packages.json (winget + PSGallery), verifies/installs Nerd Font,
 # configures bat theme, git delta include, Windows Terminal fragment + defaults, links $PROFILE
 # (symlink if Developer Mode is ON, else one-line dot-source stub), generates version-tracked
@@ -13,6 +13,8 @@ param(
     [switch]$CacheOnly,
     [switch]$SkipTerminalPatch,
     [switch]$SkipGitConfig,
+    [ValidateSet('umbra', 'void', 'lux')][string]$Theme = 'umbra',
+    [ValidateSet('eclipse', 'zen', 'capsule', 'orbit')][string]$Prompt = 'eclipse',
     [string[]]$Tools = @()
 )
 
@@ -263,6 +265,300 @@ if (-not $CacheOnly) {
     }
 
     # ========================================================================
+    # 2b. Starship Prompt Config (~/.config/starship.toml)
+    # ========================================================================
+    $starshipDst = Join-Path $HOME '.config\starship.toml'
+    $writeStarship = $true
+    if (Test-Path -LiteralPath $starshipDst) {
+        $existingHead = (Get-Content -LiteralPath $starshipDst -TotalCount 5 -ErrorAction SilentlyContinue) -join "`n"
+        if ($existingHead -and ($existingHead -notmatch 'Umbra|brand/tokens/umbra\.json')) {
+            $writeStarship = $false
+            Add-Summary 'prompt' 'starship.toml' 'kept' 'custom config preserved'
+        }
+    }
+    if ($writeStarship) {
+        if ($PSCmdlet.ShouldProcess($starshipDst, "Deploy Umbra Starship prompt ($Theme / $Prompt)")) {
+            New-Item -ItemType Directory -Path (Split-Path -Parent $starshipDst) -Force | Out-Null
+            $starshipBody = switch ($Prompt) {
+                'zen' {
+@'
+format = """
+$directory$git_branch$git_status
+$character"""
+right_format = """$cmd_duration"""
+
+[character]
+success_symbol = "[❯](bold ultraviolet)"
+error_symbol = "[❯](bold error)"
+vimcmd_symbol = "[❮](bold ion)"
+
+[directory]
+style = "bold starlight"
+read_only_style = "error"
+truncation_length = 3
+format = "[$path]($style)[$read_only]($read_only_style) "
+
+[git_branch]
+style = "ash"
+symbol = ""
+format = "[$branch]($style) "
+
+[git_status]
+style = "corona"
+conflicted = "*"
+ahead = "⇡"
+behind = "⇣"
+diverged = "⇕"
+untracked = "*"
+stashed = ""
+modified = "*"
+staged = "*"
+renamed = "*"
+deleted = "*"
+format = "([$all_status]($style) )"
+
+[cmd_duration]
+style = "ash"
+min_time = 2000
+format = "[$duration]($style)"
+'@
+                }
+                'capsule' {
+@'
+format = """
+[](dusk)$directory[](dusk) $git_branch$git_status$golang$nodejs$python$rust
+$character"""
+right_format = """$cmd_duration"""
+
+[character]
+success_symbol = "[❯](bold plasma)"
+error_symbol = "[❯](bold error)"
+vimcmd_symbol = "[❮](bold ion)"
+
+[directory]
+style = "bold starlight bg:dusk"
+read_only_style = "error bg:dusk"
+truncation_length = 2
+format = "[󰉋 $path]($style)[$read_only]($read_only_style)"
+
+[git_branch]
+style = "bold ultraviolet bg:penumbra"
+symbol = " "
+format = "[](penumbra)[$symbol$branch]($style)[](penumbra) "
+
+[git_status]
+style = "corona bg:penumbra"
+format = "([](penumbra)[$all_status$ahead_behind]($style)[](penumbra) )"
+
+[golang]
+style = "ion bg:penumbra"
+format = "[](penumbra)[$symbol($version)]($style)[](penumbra) "
+
+[nodejs]
+style = "ok bg:penumbra"
+format = "[](penumbra)[$symbol($version)]($style)[](penumbra) "
+
+[python]
+style = "corona bg:penumbra"
+format = "[](penumbra)[$symbol($version)]($style)[](penumbra) "
+
+[rust]
+style = "error bg:penumbra"
+format = "[](penumbra)[$symbol($version)]($style)[](penumbra) "
+
+[cmd_duration]
+style = "ash bg:penumbra"
+min_time = 2000
+format = "[](penumbra)[󱎫 $duration]($style)[](penumbra)"
+'@
+                }
+                'orbit' {
+@'
+format = """${env_var.UMBRA_MODE}$directory$git_branch$git_status$golang$nodejs$python$rust$character"""
+right_format = """$cmd_duration"""
+
+[env_var.UMBRA_MODE]
+variable = "UMBRA_MODE"
+default = ""
+style = "bold corona"
+format = "[[\\[$env_value\\]]]($style) "
+
+[character]
+success_symbol = "[❯](bold plasma)"
+error_symbol = "[✗](bold error)"
+vimcmd_symbol = "[❮](bold ion)"
+
+[directory]
+style = "bold starlight"
+read_only_style = "error"
+truncation_length = 2
+format = "[$path]($style)[$read_only]($read_only_style) "
+
+[git_branch]
+style = "ultraviolet"
+format = "[· $symbol$branch]($style) "
+
+[git_status]
+style = "corona"
+format = "([$all_status$ahead_behind]($style) )"
+
+[golang]
+style = "ion"
+format = "[· $symbol($version)]($style) "
+
+[nodejs]
+style = "ok"
+format = "[· $symbol($version)]($style) "
+
+[python]
+style = "corona"
+format = "[· $symbol($version)]($style) "
+
+[rust]
+style = "error"
+format = "[· $symbol($version)]($style) "
+
+[cmd_duration]
+style = "ash"
+min_time = 2000
+format = "[$duration]($style)"
+'@
+                }
+                default {
+@'
+format = """
+[┏━ ](bold ultraviolet)$username$hostname$directory$git_branch$git_status$golang$nodejs$python$rust$docker_context$kubernetes
+[┗━ ](bold ultraviolet)$character"""
+right_format = """$cmd_duration"""
+
+[character]
+success_symbol = "[➜](bold plasma)"
+error_symbol = "[✗](bold error)"
+vimcmd_symbol = "[←](bold ion)"
+
+[username]
+style_user = "ion"
+style_root = "bold error"
+format = "[$user]($style)@"
+
+[hostname]
+ssh_only = true
+style = "ash"
+format = "[$hostname]($style) "
+
+[directory]
+style = "bold starlight"
+read_only_style = "error"
+truncation_length = 3
+format = "[$path]($style)[$read_only]($read_only_style) "
+
+[git_branch]
+style = "ultraviolet"
+format = "[$symbol$branch]($style) "
+
+[git_status]
+style = "corona"
+format = "([$all_status$ahead_behind]($style) )"
+
+[golang]
+style = "ion"
+format = "[$symbol($version)]($style) "
+
+[nodejs]
+style = "ok"
+format = "[$symbol($version)]($style) "
+
+[python]
+style = "corona"
+format = "[$symbol$pyenv_prefix($version)]($style) "
+
+[rust]
+style = "error"
+format = "[$symbol($version)]($style) "
+
+[docker_context]
+style = "link"
+format = "[$symbol$context]($style) "
+
+[kubernetes]
+disabled = false
+style = "plasma"
+format = '[$symbol$context( \($namespace\))]($style) '
+
+[cmd_duration]
+style = "ash"
+min_time = 2000
+format = "[$duration]($style)"
+'@
+                }
+            }
+            $starshipPalettes = @'
+
+[palettes.umbra]
+void = "#07060D"
+umbra = "#0E0B1A"
+penumbra = "#171329"
+dusk = "#241E3D"
+ultraviolet = "#8F73FF"
+plasma = "#FF4FAE"
+ion = "#2BE4FF"
+corona = "#FFC857"
+starlight = "#E8E4F7"
+ash = "#8A84A8"
+ok = "#3DF5A0"
+error = "#FF5C7A"
+link = "#6C9BFF"
+
+[palettes.void]
+void = "#000000"
+umbra = "#07060D"
+penumbra = "#0E0B1A"
+dusk = "#241E3D"
+ultraviolet = "#8F73FF"
+plasma = "#FF4FAE"
+ion = "#2BE4FF"
+corona = "#FFC857"
+starlight = "#E8E4F7"
+ash = "#8A84A8"
+ok = "#3DF5A0"
+error = "#FF5C7A"
+link = "#6C9BFF"
+
+[palettes.lux]
+void = "#EAE7F8"
+umbra = "#F7F5FE"
+penumbra = "#EAE7F8"
+dusk = "#D2CDE4"
+ultraviolet = "#7050D9"
+plasma = "#C90080"
+ion = "#027382"
+corona = "#886305"
+starlight = "#171329"
+ash = "#6A6486"
+ok = "#067849"
+error = "#C7214D"
+link = "#3A65C3"
+'@
+            $starshipContent = @"
+# Generated from brand/tokens/umbra.json
+# Umbra Starship prompt (style: $Prompt, ADR 0069); colors come from the palettes below.
+"`$schema" = 'https://starship.rs/config-schema.json'
+
+palette = "$Theme"
+add_newline = true
+command_timeout = 500
+
+$starshipBody
+$starshipPalettes
+"@
+            Set-Content -LiteralPath $starshipDst -Value ($starshipContent.TrimEnd() + "`n") -Encoding utf8NoBOM
+            Add-Summary 'prompt' 'starship.toml' 'updated' "$Theme / $Prompt"
+        } else {
+            Add-Summary 'prompt' 'starship.toml' 'whatif' "would write $Theme / $Prompt"
+        }
+    }
+
+    # ========================================================================
     # 3. Git / delta [include] wiring in ~/.gitconfig
     # ========================================================================
     if (-not $SkipGitConfig) {
@@ -320,22 +616,45 @@ if (-not $CacheOnly) {
             }
             $defs = $wtJson['profiles']['defaults']
             $desiredFont = $Manifest.font.family
+            $desiredScheme = switch ($Theme) { 'void' { 'Umbra Void' } 'lux' { 'Umbra Lux' } default { 'Umbra' } }
             $wtChanged = $false
 
-            if ($defs['colorScheme'] -ne 'Umbra') { $defs['colorScheme'] = 'Umbra'; $wtChanged = $true }
-            if ($defs['useAcrylic'] -ne $false)   { $defs['useAcrylic'] = $false; $wtChanged = $true }
-            if ($defs['opacity'] -ne 100)         { $defs['opacity'] = 100; $wtChanged = $true }
-            if ($defs['padding'] -ne '0')         { $defs['padding'] = '0'; $wtChanged = $true }
+            if ($defs['colorScheme'] -ne $desiredScheme) { $defs['colorScheme'] = $desiredScheme; $wtChanged = $true }
+            if ($defs['useAcrylic'] -ne $false)          { $defs['useAcrylic'] = $false; $wtChanged = $true }
+            if ($defs['opacity'] -ne 100)                { $defs['opacity'] = 100; $wtChanged = $true }
+            if ($defs['padding'] -ne '0')                { $defs['padding'] = '0'; $wtChanged = $true }
             if (-not $defs.ContainsKey('font') -or $null -eq $defs['font']) { $defs['font'] = @{} }
-            if ($defs['font']['face'] -ne $desiredFont) { $defs['font']['face'] = $desiredFont; $wtChanged = $true }
-            if ($defs['font']['size'] -ne 11)           { $defs['font']['size'] = 11; $wtChanged = $true }
+            if ($defs['font']['face'] -ne $desiredFont)  { $defs['font']['face'] = $desiredFont; $wtChanged = $true }
+            if ($defs['font']['size'] -ne 11)            { $defs['font']['size'] = 11; $wtChanged = $true }
+
+            # Forward Alt+Space to shells for Umbra Spotlight when PowerToys Run and existing bindings do not claim it.
+            $powerToysRunning = [bool](Get-Process -Name 'PowerToys.PowerLauncher' -ErrorAction SilentlyContinue)
+            $hasAltSpace = $false
+            foreach ($listKey in @('actions', 'keybindings')) {
+                if ($wtJson.ContainsKey($listKey) -and $wtJson[$listKey]) {
+                    foreach ($item in $wtJson[$listKey]) {
+                        if ($item -is [hashtable] -and $item.ContainsKey('keys') -and ([string]$item['keys']).ToLowerInvariant() -eq 'alt+space') {
+                            $hasAltSpace = $true
+                        }
+                    }
+                }
+            }
+            if (-not $powerToysRunning -and -not $hasAltSpace) {
+                $actionsList = [System.Collections.Generic.List[object]]::new()
+                if ($wtJson.ContainsKey('actions') -and $wtJson['actions']) {
+                    foreach ($a in $wtJson['actions']) { $actionsList.Add($a) }
+                }
+                $actionsList.Add(@{ command = @{ action = 'sendInput'; input = "$([char]27) " }; keys = 'alt+space' })
+                $wtJson['actions'] = $actionsList.ToArray()
+                $wtChanged = $true
+            }
 
             if (-not $wtChanged) {
-                Add-Summary 'wt' 'profiles.defaults' 'ok' "Umbra + $desiredFont + acrylic=false"
-            } elseif ($PSCmdlet.ShouldProcess($wtSettingsPath, 'Patch profiles.defaults (Umbra scheme, Nerd Font, acrylic off)')) {
+                Add-Summary 'wt' 'profiles.defaults' 'ok' "$desiredScheme + $desiredFont + acrylic=false"
+            } elseif ($PSCmdlet.ShouldProcess($wtSettingsPath, "Patch profiles.defaults ($desiredScheme, Nerd Font, acrylic off, alt+space)")) {
                 Backup-HostFile $wtSettingsPath $BackupDir 'wt-settings.json'
                 $wtJson | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $wtSettingsPath -Encoding utf8NoBOM
-                Add-Summary 'wt' 'profiles.defaults' 'updated' "Umbra + $desiredFont + acrylic=false"
+                Add-Summary 'wt' 'profiles.defaults' 'updated' "$desiredScheme + $desiredFont + acrylic=false"
             } else {
                 Add-Summary 'wt' 'profiles.defaults' 'whatif' "would patch profiles.defaults in $wtSettingsPath"
             }
@@ -449,7 +768,8 @@ foreach ($c in $Manifest.caches) {
             $prevCfg  = $env:STARSHIP_CONFIG
             try {
                 if (-not $env:TERM -or $env:TERM -eq 'dumb') { $env:TERM = 'xterm-256color' }
-                $env:STARSHIP_CONFIG = Join-Path $RepoRoot 'config\starship\starship.toml'
+                $__userStarship = Join-Path $HOME '.config\starship.toml'
+                $env:STARSHIP_CONFIG = if (Test-Path -LiteralPath $__userStarship) { $__userStarship } else { Join-Path $RepoRoot 'config\starship\starship.toml' }
                 $contRes = Invoke-ProcessWithTimeout -FilePath $cmd.Source -ArgumentList @('prompt', '--continuation') -TimeoutSec 5
                 $contPrompt = if (-not $contRes.TimedOut -and $contRes.ExitCode -eq 0 -and $contRes.StdOut) { $contRes.StdOut } else { '∙ ' }
             } finally {

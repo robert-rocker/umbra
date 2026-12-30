@@ -98,6 +98,7 @@ func run() int {
 	resume := flag.Bool("resume", false, "setup: skip the stages the last run finished (on Windows: continue after the restart)")
 	modeFlag := flag.String("mode", "", "setup: personal or work, for an environment with no Mode yet")
 	themeFlag := flag.String("theme", "", "setup: the theme the Theme screen opens on (umbra, void or lux)")
+	promptFlag := flag.String("prompt", "", "setup: the prompt style the Prompt screen opens on (eclipse, zen, capsule or orbit)")
 	fromWindows := flag.Bool("from-windows", false, "setup: mark this Linux run as resumed from the Windows setup handoff")
 	distroName := flag.String("distro-name", "", "setup: WSL distro name carried from Windows setup")
 	until := flag.String("until", "", "setup: the last stage to run")
@@ -141,6 +142,18 @@ func run() int {
 			return 2
 		}
 	}
+	var promptStyle umbra.PromptStyle
+	rawPrompt := *promptFlag
+	if rawPrompt == "" {
+		rawPrompt = os.Getenv("UMBRA_PROMPT")
+	}
+	if rawPrompt != "" {
+		var err error
+		if promptStyle, err = umbra.ParsePromptStyle(rawPrompt); err != nil {
+			fmt.Fprintf(os.Stderr, "umbra-tui: --prompt: %v\n", err)
+			return 2
+		}
+	}
 	resumedFromWin := *fromWindows || os.Getenv("UMBRA_FROM_WINDOWS") == "1"
 	resolvedDistro := *distroName
 	if resolvedDistro == "" {
@@ -156,6 +169,7 @@ func run() int {
 		Until:           umbra.StageName(*until),
 		Mode:            mode,
 		Theme:           theme,
+		Prompt:          promptStyle,
 		FromWindows:     resumedFromWin,
 		DistroName:      resolvedDistro,
 		ColorProfile:    palette.DetectProfile(os.Getenv),

@@ -85,29 +85,20 @@ func runPlan(args []string, stdout, stderr io.Writer, newEng engineFactory) int 
 	fs := flag.NewFlagSet("plan", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 
-	modeFlag := fs.String("mode", "", "Mode to preview: personal or work (default: this environment's Mode)")
-	themeFlag := fs.String("theme", string(umbra.ThemeUmbra), "theme variant: umbra, void, or lux")
-	componentsFlag := fs.String("components", "", "comma-separated component list (overrides the Mode's defaults)")
-	skipFlag := fs.String("skip", "", "comma-separated components to skip")
-	skipTools := fs.Bool("skip-tools", false, "skip mise universal CLI/dev tool installation")
-	jsonOut := fs.Bool("json", false, "emit machine-readable JSON")
-	manifestDir := fs.String("manifest-dir", "", "override embedded manifests with a local directory")
-	homeDir := fs.String("home-dir", "", "override target home directory")
-	stateDir := fs.String("state-dir", "", "override state ledger directory")
-
+	sf := bindSelectionFlags(fs, "Mode to preview: personal or work (default: this environment's Mode)")
+	cf := bindCommonFlags(fs, false, true)
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 
-	sel, err := parseSelection(*modeFlag, *themeFlag, *componentsFlag, *skipFlag, *skipTools)
+	sel, err := sf.parse()
 	if err != nil {
 		fmt.Fprintf(stderr, "umbra plan: %v\n", err)
 		return 2
 	}
 
-	eng, err := newEng(runtime.Options{ManifestDir: *manifestDir, HomeDir: *homeDir, StateDir: *stateDir})
-	if err != nil {
-		fmt.Fprintf(stderr, "umbra plan: %v\n", err)
+	eng, ok := cf.openEngine(newEng, stderr, "umbra plan")
+	if !ok {
 		return 1
 	}
 
@@ -117,7 +108,7 @@ func runPlan(args []string, stdout, stderr io.Writer, newEng engineFactory) int 
 		return 1
 	}
 
-	if *jsonOut {
+	if cf.json() {
 		return writeJSON(stdout, stderr, plan)
 	}
 	printPlan(stdout, plan)
@@ -128,35 +119,20 @@ func runDiff(args []string, stdout, stderr io.Writer, newEng engineFactory) int 
 	fs := flag.NewFlagSet("diff", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 
-	modeFlag := fs.String("mode", "", "personal or work; must match this environment's Mode (default: that Mode)")
-	themeFlag := fs.String("theme", string(umbra.ThemeUmbra), "theme variant: umbra, void, or lux")
-	componentsFlag := fs.String("components", "", "comma-separated component list")
-	skipFlag := fs.String("skip", "", "comma-separated components to skip")
-	skipTools := fs.Bool("skip-tools", false, "skip mise tools")
-	jsonOut := fs.Bool("json", false, "emit machine-readable JSON")
-	manifestDir := fs.String("manifest-dir", "", "override embedded manifests")
-	sourceDir := fs.String("source-dir", "", "local repo directory for config/ assets")
-	homeDir := fs.String("home-dir", "", "override target home directory")
-	stateDir := fs.String("state-dir", "", "override state ledger directory")
-
+	sf := bindSelectionFlags(fs, "personal or work; must match this environment's Mode (default: that Mode)")
+	cf := bindCommonFlags(fs, true, true)
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 
-	sel, err := parseSelection(*modeFlag, *themeFlag, *componentsFlag, *skipFlag, *skipTools)
+	sel, err := sf.parse()
 	if err != nil {
 		fmt.Fprintf(stderr, "umbra diff: %v\n", err)
 		return 2
 	}
 
-	eng, err := newEng(runtime.Options{
-		ManifestDir: *manifestDir,
-		SourceDir:   *sourceDir,
-		HomeDir:     *homeDir,
-		StateDir:    *stateDir,
-	})
-	if err != nil {
-		fmt.Fprintf(stderr, "umbra diff: %v\n", err)
+	eng, ok := cf.openEngine(newEng, stderr, "umbra diff")
+	if !ok {
 		return 1
 	}
 
@@ -166,7 +142,7 @@ func runDiff(args []string, stdout, stderr io.Writer, newEng engineFactory) int 
 		return 1
 	}
 
-	if *jsonOut {
+	if cf.json() {
 		return writeJSON(stdout, stderr, rep)
 	}
 	printDiff(stdout, rep)
@@ -177,65 +153,40 @@ func runApply(args []string, stdout, stderr io.Writer, newEng engineFactory) int
 	fs := flag.NewFlagSet("apply", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 
-	modeFlag := fs.String("mode", "", "personal or work; must match this environment's Mode (default: that Mode)")
-	themeFlag := fs.String("theme", string(umbra.ThemeUmbra), "theme variant: umbra, void, or lux")
-	componentsFlag := fs.String("components", "", "comma-separated component list")
-	skipFlag := fs.String("skip", "", "comma-separated components to skip")
+	sf := bindSelectionFlags(fs, "personal or work; must match this environment's Mode (default: that Mode)")
 	skipPackages := fs.Bool("skip-packages", false, "skip native OS package manager installs")
-	skipTools := fs.Bool("skip-tools", false, "skip mise universal CLI/dev tool installs")
 	dryRun := fs.Bool("dry-run", false, "compute actions without writing to disk or running installers")
 	force := fs.Bool("force", false, "overwrite locally modified managed config files")
 	preferSymlink := fs.Bool("symlink", false, "prefer native symlinks when --source-dir is provided")
-	jsonOut := fs.Bool("json", false, "emit machine-readable JSON")
-	manifestDir := fs.String("manifest-dir", "", "override embedded manifests")
-	sourceDir := fs.String("source-dir", "", "local repo directory for config/ assets")
-	homeDir := fs.String("home-dir", "", "override target home directory")
-	stateDir := fs.String("state-dir", "", "override state ledger directory")
-
+	cf := bindCommonFlags(fs, true, true)
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 
-	sel, err := parseSelection(*modeFlag, *themeFlag, *componentsFlag, *skipFlag, *skipTools)
+	sel, err := sf.parse()
 	if err != nil {
 		fmt.Fprintf(stderr, "umbra apply: %v\n", err)
 		return 2
 	}
 
-	eng, err := newEng(runtime.Options{
-		ManifestDir: *manifestDir,
-		SourceDir:   *sourceDir,
-		HomeDir:     *homeDir,
-		StateDir:    *stateDir,
-	})
-	if err != nil {
-		fmt.Fprintf(stderr, "umbra apply: %v\n", err)
+	eng, ok := cf.openEngine(newEng, stderr, "umbra apply")
+	if !ok {
 		return 1
-	}
-
-	var emit umbra.EventHandler
-	if !*jsonOut {
-		emit = func(ev umbra.Event) {
-			if ev.Status == "start" {
-				return
-			}
-			fmt.Fprintf(stdout, "  %-7s %-8s %s %s\n", strings.ToUpper(ev.Status), ev.Phase, ev.ActionID, ev.Message)
-		}
 	}
 
 	res, err := eng.Apply(sel, umbra.ApplyOptions{
 		DryRun:        *dryRun,
 		Force:         *force,
 		SkipPackages:  *skipPackages,
-		SkipTools:     *skipTools,
+		SkipTools:     *sf.skipTools,
 		PreferSymlink: *preferSymlink,
-	}, emit)
+	}, cliEventPrinter(stdout, cf.json()))
 	if err != nil {
 		fmt.Fprintf(stderr, "umbra apply: %v\n", err)
 		return 1
 	}
 
-	if *jsonOut {
+	if cf.json() {
 		return writeJSON(stdout, stderr, res)
 	}
 	fmt.Fprintf(stdout, "Apply complete (dry_run=%v): packages=%d tools=%d configs_changed=%d configs_unchanged=%d backed_up=%d os_hooks=%d\n",
@@ -247,22 +198,13 @@ func runUninstall(args []string, stdout, stderr io.Writer, newEng engineFactory)
 	fs := flag.NewFlagSet("uninstall", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 
-	jsonOut := fs.Bool("json", false, "emit machine-readable JSON")
-	manifestDir := fs.String("manifest-dir", "", "override embedded manifests")
-	homeDir := fs.String("home-dir", "", "override target home directory")
-	stateDir := fs.String("state-dir", "", "override state ledger directory")
-
+	cf := bindCommonFlags(fs, false, true)
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 
-	eng, err := newEng(runtime.Options{
-		ManifestDir: *manifestDir,
-		HomeDir:     *homeDir,
-		StateDir:    *stateDir,
-	})
-	if err != nil {
-		fmt.Fprintf(stderr, "umbra uninstall: %v\n", err)
+	eng, ok := cf.openEngine(newEng, stderr, "umbra uninstall")
+	if !ok {
 		return 1
 	}
 
@@ -272,7 +214,7 @@ func runUninstall(args []string, stdout, stderr io.Writer, newEng engineFactory)
 		return 1
 	}
 
-	if *jsonOut {
+	if cf.json() {
 		return writeJSON(stdout, stderr, res)
 	}
 	fmt.Fprintf(stdout, "Uninstall complete: removed=%d restored=%d cleaned_hooks=%d\n",
@@ -286,11 +228,7 @@ func runDoctor(args []string, stdout, stderr io.Writer, newEng engineFactory) in
 
 	modeFlag := fs.String("mode", "", "personal or work; must match this environment's Mode (default: that Mode)")
 	skipTools := fs.Bool("skip-tools", false, "treat mise as optional")
-	jsonOut := fs.Bool("json", false, "emit machine-readable JSON")
-	manifestDir := fs.String("manifest-dir", "", "override embedded manifests with a local directory")
-	homeDir := fs.String("home-dir", "", "override target home directory")
-	stateDir := fs.String("state-dir", "", "override state ledger directory")
-
+	cf := bindCommonFlags(fs, false, true)
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -301,9 +239,8 @@ func runDoctor(args []string, stdout, stderr io.Writer, newEng engineFactory) in
 		return 2
 	}
 
-	eng, err := newEng(runtime.Options{ManifestDir: *manifestDir, HomeDir: *homeDir, StateDir: *stateDir})
-	if err != nil {
-		fmt.Fprintf(stderr, "umbra doctor: %v\n", err)
+	eng, ok := cf.openEngine(newEng, stderr, "umbra doctor")
+	if !ok {
 		return 1
 	}
 
@@ -316,7 +253,7 @@ func runDoctor(args []string, stdout, stderr io.Writer, newEng engineFactory) in
 		return 1
 	}
 
-	if *jsonOut {
+	if cf.json() {
 		if rc := writeJSON(stdout, stderr, report); rc != 0 {
 			return rc
 		}
@@ -455,7 +392,7 @@ func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "umbra — the developer environment, the AI-Standard and the Orchestrator (`um` is the same binary)")
 	fmt.Fprintln(w, "")
 	fmt.Fprintln(w, "Usage:")
-	fmt.Fprintln(w, "  umbra setup     [--manifest file] [--mode personal|work] [--resume] [--dry-run] [--json]")
+	fmt.Fprintln(w, "  umbra setup     [--manifest file] [--mode personal|work] [--theme umbra|void|lux] [--prompt eclipse|zen|capsule|orbit] [--resume] [--dry-run] [--json]")
 	fmt.Fprintln(w, "  umbra plan      [--mode personal|work] [--theme umbra|void|lux] [--components a,b] [--skip c] [--skip-tools] [--json]")
 	fmt.Fprintln(w, "  umbra diff      [--theme umbra|void|lux] [--source-dir dir] [--json]")
 	fmt.Fprintln(w, "  umbra apply     [--mode personal|work] [--theme umbra|void|lux] [--dry-run] [--force] [--skip-packages] [--skip-tools] [--json]")

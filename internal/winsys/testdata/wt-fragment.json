@@ -1,7 +1,15 @@
 {
   "profiles": [
     {
-      "name": "Umbra · Ubuntu-24.04",
+      "updates": "{963ff2f7-6aed-5ce3-9d91-90d99571f53a}",
+      "commandline": "wsl.exe -d Ubuntu-24.04 --cd ~",
+      "colorScheme": "Umbra Void",
+      "font": {
+        "face": "JetBrainsMono Nerd Font"
+      }
+    },
+    {
+      "updates": "{e21a4761-8f83-5d5d-9961-3d7429ae50ec}",
       "commandline": "wsl.exe -d Ubuntu-24.04 --cd ~",
       "colorScheme": "Umbra Void",
       "font": {

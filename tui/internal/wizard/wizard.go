@@ -99,6 +99,8 @@ type Config struct {
 	Mode umbra.Mode
 	// Theme is `--theme`: the variant carried from Windows or preselected on Theme.
 	Theme umbra.ThemeVariant
+	// Prompt is `--prompt`: the prompt style carried from Windows or preselected on Prompt.
+	Prompt umbra.PromptStyle
 	// FromWindows is `--from-windows`: this Linux run resumed from the Windows handoff.
 	FromWindows bool
 	// DistroName is `--distro-name`: the WSL distro name carried from Windows setup.
@@ -133,11 +135,12 @@ type Model struct {
 	// system does not have yet (a root re-run); it was entered from the review.
 	askPassword bool
 
-	modeIdx    int
-	modeLocked bool // the environment has a Mode; only `umbra mode set` changes it (ADR 0055)
-	themeIdx   int
-	promptIdx  int
-	askedTheme umbra.ThemeVariant // --theme: wins over the manifest's theme
+	modeIdx     int
+	modeLocked  bool // the environment has a Mode; only `umbra mode set` changes it (ADR 0055)
+	themeIdx    int
+	promptIdx   int
+	askedTheme  umbra.ThemeVariant // --theme: wins over the manifest's theme
+	askedPrompt umbra.PromptStyle  // --prompt: preselected on Prompt
 
 	// Per-screen state.
 	cur       int             // list cursor
@@ -241,6 +244,7 @@ func New(cfg Config) Model {
 		execFn:           cfg.Exec,
 		askedMode:        cfg.Mode,
 		askedTheme:       cfg.Theme,
+		askedPrompt:      cfg.Prompt,
 		fromWindows:      cfg.FromWindows,
 		distroName:       cfg.DistroName,
 		colorProfile:     prof,
@@ -448,6 +452,9 @@ func (m Model) onDetected(msg detectedMsg) Model {
 	if m.man.Prompt == "" {
 		m.man.Prompt = umbra.PromptEclipse
 	}
+	if m.askedPrompt != "" {
+		m.man.Prompt = m.askedPrompt
+	}
 	m.themeIdx = max(0, slices.Index(themeOptions, m.man.Theme))
 	m.promptIdx = max(0, slices.Index(m.prompts(), m.man.Prompt))
 	if msg.mode != "" {
@@ -488,6 +495,12 @@ func (m Model) onWindows(msg detectedMsg) Model {
 		theme = m.askedTheme
 	}
 	m.themeIdx = max(0, slices.Index(themeOptions, theme))
+	if m.askedPrompt != "" {
+		m.man.Prompt = m.askedPrompt
+	} else if m.man.Prompt == "" {
+		m.man.Prompt = umbra.PromptEclipse
+	}
+	m.promptIdx = max(0, slices.Index(m.prompts(), m.man.Prompt))
 	if msg.win.Resuming {
 		m.screen = ScreenRunning // Update starts the run
 		return m
@@ -513,11 +526,7 @@ func (m Model) flow() []Screen {
 				s = append(s, ScreenDistroName)
 			}
 		}
-		s = append(s, ScreenTheme)
-		if d, ok := m.selectedDistro(); ok && d.Family == "powershell" {
-			s = append(s, ScreenPrompt)
-		}
-		return append(s, ScreenTerminal, ScreenReview)
+		return append(s, ScreenTheme, ScreenPrompt, ScreenTerminal, ScreenReview)
 	}
 	if m.env.IsRoot && m.env.OS == umbra.OSLinux && !m.userKnown {
 		s = append(s, ScreenUser)
@@ -700,67 +709,8 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	switch m.screen {
-	case ScreenWSL:
-		return m.updateWSL(key)
-	case ScreenDistro:
-		return m.updateDistro(key)
-	case ScreenDistroTarget:
-		return m.updateDistroTarget(key)
-	case ScreenDistroName:
-		return m.updateDistroName(msg)
-	case ScreenTerminal:
-		return m.updateTerminal(key)
-	case ScreenUser:
-		return m.updateUser(msg)
-	case ScreenMode:
-		return m.updateMode(key)
-	case ScreenShell:
-		return m.updateShell(key)
-	case ScreenProfile:
-		return m.updateProfile(key)
-	case ScreenTools:
-		return m.updateToolsTree(msg)
-	case ScreenTheme:
-		return m.updateTheme(key)
-	case ScreenPrompt:
-		return m.updatePrompt(key)
-	case ScreenAITools:
-		return m.updateAITools(key)
-	case ScreenAISources:
-		return m.updateSources(msg)
-	case ScreenAgents:
-		return m.updateAgents(msg)
-	case ScreenGH:
-		return m.updateGH(key)
-	case ScreenSudo:
-		return m.updateSudo(msg)
-	case ScreenReview:
-		return m.updateReview(key)
-	case ScreenFailed:
-		switch key {
-		case "l":
-			m.showFullLog = true
-			return m, nil
-		case "c":
-			m.copyResumeCommand()
-			return m, nil
-		case "enter", "esc":
-			return m, tea.Quit
-		}
-	case ScreenDone:
-		switch key {
-		case "l":
-			m.showFullLog = true
-			return m, nil
-		case "c":
-			if m.Failed() {
-				m.copyResumeCommand()
-			}
-			return m, nil
-		case "enter", "esc":
-			return m, tea.Quit
-		}
+	if spec, ok := screenSpecs[m.screen]; ok && spec.updateKey != nil {
+		return spec.updateKey(m, msg)
 	}
 	return m, nil
 }
@@ -801,55 +751,8 @@ func (m Model) View() tea.View {
 	b.WriteString("\n")
 
 	var body strings.Builder
-	switch m.screen {
-	case ScreenWSL:
-		m.viewWSL(&body, st)
-	case ScreenDistro:
-		m.viewDistro(&body, st)
-	case ScreenDistroTarget:
-		m.viewDistroTarget(&body, st)
-	case ScreenDistroName:
-		m.viewDistroName(&body, st)
-	case ScreenTerminal:
-		m.viewTerminal(&body, st)
-	case ScreenUser:
-		m.viewUser(&body, st)
-	case ScreenMode:
-		m.viewMode(&body, st)
-	case ScreenShell:
-		m.viewShell(&body, st)
-	case ScreenProfile:
-		m.viewProfile(&body, st)
-	case ScreenTools:
-		m.viewToolsTree(&body, st)
-	case ScreenTheme:
-		m.viewTheme(&body, st)
-	case ScreenPrompt:
-		m.viewPrompt(&body, st)
-	case ScreenAITools:
-		m.viewAITools(&body, st)
-	case ScreenAISources:
-		m.viewSources(&body, st)
-	case ScreenAgents:
-		m.viewAgents(&body, st)
-	case ScreenGH:
-		m.viewGH(&body, st)
-	case ScreenSudo:
-		m.viewSudo(&body, st)
-	case ScreenReview:
-		m.viewReview(&body, st)
-	case ScreenHandoff:
-		m.viewHandoff(&body, st)
-	case ScreenRunning:
-		m.viewRunning(&body, st)
-	case ScreenFailed:
-		m.viewFailed(&body, st)
-	case ScreenDone:
-		if m.width >= 60 && m.height >= 16 && m.Failed() {
-			m.viewFailed(&body, st)
-		} else {
-			m.viewReport(&body, st)
-		}
+	if spec, ok := screenSpecs[m.screen]; ok && spec.view != nil {
+		spec.view(m, &body, st)
 	}
 
 	if m.width >= 60 && m.height >= 16 {

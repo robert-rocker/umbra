@@ -90,7 +90,7 @@ func TestWindowsScreensOrder(t *testing.T) {
 		m = enter(m)
 	}
 	seen = append(seen, m.Screen())
-	want := []Screen{ScreenWSL, ScreenDistro, ScreenTheme, ScreenTerminal, ScreenReview}
+	want := []Screen{ScreenWSL, ScreenDistro, ScreenTheme, ScreenPrompt, ScreenTerminal, ScreenReview}
 	if !slices.Equal(seen, want) {
 		t.Fatalf("screens = %v, want %v", seen, want)
 	}
@@ -116,6 +116,10 @@ func TestWindowsChoicesReachTheManifest(t *testing.T) {
 	m := boot(t, eng)
 	m = enter(down(m, 2)) // arch
 	m = enter(down(m, 1)) // void
+	if m.Screen() != ScreenPrompt {
+		t.Fatalf("screen = %v, want prompt", m.Screen())
+	}
+	m = enter(m) // default eclipse prompt
 	if m.Screen() != ScreenTerminal {
 		t.Fatalf("screen = %v", m.Screen())
 	}

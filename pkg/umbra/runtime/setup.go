@@ -303,7 +303,7 @@ func (e *engine) normalizeManifest(m umbra.SetupManifest) (umbra.SetupManifest, 
 		return m, err
 	}
 	for _, id := range m.Logins {
-		if i := slices.IndexFunc(e.bundle.Tools.Tools, func(t domain.ToolSpec) bool { return t.ID == id }); i < 0 || len(e.bundle.Tools.Tools[i].Login) == 0 {
+		if t, ok := e.toolSpec(id); !ok || len(t.Login) == 0 {
 			return m, fmt.Errorf("logins %q: not a tool with a login in the catalog (%s)", id, strings.Join(e.loginIDs(), ", "))
 		}
 	}

@@ -130,8 +130,14 @@ func TestShellStageSetsTheLoginShell(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(home, ".config", "fish", "fish_plugins")); string(b) != "jorgebucaran/fisher@4.4.8\n" {
 		t.Fatalf("fish_plugins = %q", b)
 	}
-	if _, err := os.Stat(filepath.Join(home, ".config", "fish", "conf.d", "umbra.fish")); err != nil {
+	fishCfg, err := os.ReadFile(filepath.Join(home, ".config", "fish", "conf.d", "umbra.fish"))
+	if err != nil {
 		t.Fatalf("the fish config was not deployed: %v", err)
+	}
+	for _, want := range []string{`bind \e\  _umbra_spotlight`, `bind \e/ _umbra_spotlight`, `bind \x1f _umbra_spotlight`} {
+		if !strings.Contains(string(fishCfg), want) {
+			t.Errorf("umbra.fish missing %q:\n%s", want, fishCfg)
+		}
 	}
 	if _, err := os.Stat(filepath.Join(home, ".zshrc")); !os.IsNotExist(err) {
 		t.Fatal("zshrc deployed for a fish choice")
@@ -530,6 +536,15 @@ func TestShellStageZshInstallsPluginsAndDeploysModules(t *testing.T) {
 			}
 			if _, err := os.Stat(filepath.Join(home, ".cache", "umbra", "cmd-hints.tsv")); err != nil {
 				t.Fatalf("missing cmd-hints.tsv: %v", err)
+			}
+			hintsBytes, err := os.ReadFile(filepath.Join(home, ".config", "zsh", "hints.zsh"))
+			if err != nil {
+				t.Fatalf("missing hints.zsh: %v", err)
+			}
+			for _, want := range []string{`bindkey '\e '`, `bindkey '\e/'`, `bindkey '^_'`} {
+				if !strings.Contains(string(hintsBytes), want) {
+					t.Errorf("hints.zsh missing %q:\n%s", want, hintsBytes)
+				}
 			}
 			colorsBytes, err := os.ReadFile(filepath.Join(home, ".config", "zsh", "colors.zsh"))
 			if err != nil || !strings.Contains(string(colorsBytes), "FZF_DEFAULT_OPTS") {

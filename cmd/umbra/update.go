@@ -19,7 +19,6 @@ import (
 	"time"
 
 	"github.com/robert-rocker/umbra/pkg/umbra"
-	"github.com/robert-rocker/umbra/pkg/umbra/runtime"
 )
 
 const umbraReleaseRepo = "robert-rocker/umbra"
@@ -44,10 +43,8 @@ func runUpdate(args []string, stdout, stderr io.Writer, newEng engineFactory) in
 	latest := fs.Bool("latest", false, "opt in to floating upgrades (mise upgrade + plugin update)")
 	check := fs.Bool("check", false, "report available updates without changing disk")
 	dryRun := fs.Bool("dry-run", false, "preview update steps without mutating binaries or tools")
-	jsonOut := fs.Bool("json", false, "emit machine-readable JSON")
-	manifestDir := fs.String("manifest-dir", "", "override embedded manifests")
-	homeDir := fs.String("home-dir", "", "override target home directory")
-	stateDir := fs.String("state-dir", "", "override state directory")
+	cf := bindCommonFlags(fs, false, true)
+	jsonOut := cf.jsonOut
 
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -77,26 +74,16 @@ func runUpdate(args []string, stdout, stderr io.Writer, newEng engineFactory) in
 	}
 
 	if doTools {
-		eng, err := newEng(runtime.Options{ManifestDir: *manifestDir, HomeDir: *homeDir, StateDir: *stateDir})
-		if err != nil {
-			fmt.Fprintf(stderr, "umbra update: %v\n", err)
+		eng, ok := cf.openEngine(newEng, stderr, "umbra update")
+		if !ok {
 			return 1
-		}
-		var emit umbra.EventHandler
-		if !*jsonOut {
-			emit = func(ev umbra.Event) {
-				if ev.Status == "start" {
-					return
-				}
-				fmt.Fprintf(stdout, "  %-7s %-8s %s %s\n", strings.ToUpper(ev.Status), ev.Phase, ev.ActionID, ev.Message)
-			}
 		}
 		tr, err := eng.UpdateTools(ctx, umbra.UpdateOptions{
 			Tools:  true,
 			Latest: *latest,
 			Check:  *check,
 			DryRun: *dryRun,
-		}, emit)
+		}, cliEventPrinter(stdout, cf.json()))
 		if err != nil {
 			fmt.Fprintf(stderr, "umbra update: %v\n", err)
 			return 1
