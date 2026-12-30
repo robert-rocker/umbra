@@ -1,4 +1,5 @@
-# Umbra Starship prompt (ADR 0050: plain shared config for zsh, bash, fish, PowerShell).
+# Generated from brand/tokens/umbra.json — do not edit by hand.
+# Umbra Starship prompt (style: eclipse, ADR 0069); colors come from the palettes below.
 "$schema" = 'https://starship.rs/config-schema.json'
 
 palette = "umbra"
@@ -6,8 +7,8 @@ add_newline = true
 command_timeout = 500
 
 format = """
-[╭─](ultraviolet)$username$hostname$directory$git_branch$git_status$nodejs$python$rust$docker_context$kubernetes
-[╰─](ultraviolet)$character"""
+[┏━ ](bold ultraviolet)$username$hostname$directory$git_branch$git_status$golang$nodejs$python$rust$docker_context$kubernetes
+[┗━ ](bold ultraviolet)$character"""
 right_format = """$cmd_duration"""
 
 [character]
@@ -38,6 +39,10 @@ format = "[$symbol$branch]($style) "
 [git_status]
 style = "corona"
 format = "([$all_status$ahead_behind]($style) )"
+
+[golang]
+style = "ion"
+format = "[$symbol($version)]($style) "
 
 [nodejs]
 style = "ok"
@@ -79,3 +84,33 @@ corona = "#FFC857"
 ok = "#3DF5A0"
 error = "#FF5C7A"
 link = "#6C9BFF"
+
+[palettes.void]
+void = "#030206"
+umbra = "#07060D"
+penumbra = "#100D1C"
+dusk = "#1C1730"
+ash = "#8A84A8"
+starlight = "#E8E4F7"
+ultraviolet = "#8F73FF"
+plasma = "#FF4FAE"
+ion = "#2BE4FF"
+corona = "#FFC857"
+ok = "#3DF5A0"
+error = "#FF5C7A"
+link = "#6C9BFF"
+
+[palettes.lux]
+void = "#FFFFFF"
+umbra = "#F7F5FE"
+penumbra = "#ECE7FA"
+dusk = "#DCD5F0"
+ash = "#5E567E"
+starlight = "#1E1833"
+ultraviolet = "#6243D6"
+plasma = "#C21C78"
+ion = "#00738A"
+corona = "#8D5900"
+ok = "#0D7D47"
+error = "#C42544"
+link = "#2858C8"

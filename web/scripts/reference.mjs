@@ -22,8 +22,13 @@ const cliCommands = [
   ['`umbra mode set`', '`personal\|work`, `--dry-run`, `--yes`, `--theme`, `--force`, `--skip-packages`, `--skip-tools`, `--json`', 'Show what a Mode change installs, writes, removes and leaves installed, then apply it after confirmation.'],
   ['`umbra uninstall`', '`--state-dir`, `--json`', 'Remove all Umbra-managed files, restore original backups, and forget the Mode.'],
   ['`umbra doctor`', '`--skip-tools`, `--json`', 'Inspect platform, package manager, `git`, `mise`, and work-mode policy compliance.'],
-  ['`umbra theme`', '`build`, `check`, `contrast`, `drift`, `validate`, `verify`', 'Compile `brand/tokens/umbra.json` and enforce WCAG AA contrast and zero color drift.'],
-  ['`umbra-tui`', '`--dry-run`, `--skip-packages`, `--skip-tools`', 'Bubble Tea v2 frontend (isolated in `tui/`). `umbra setup` opens it; `umbra-tui setup` asks every question, writes the manifest and runs the stages.'],
+  ['`umbra theme`', '`set <variant>`, `build`, `check`, `contrast`, `drift`, `validate`, `verify`', 'Switch the active palette live (`umbra`, `void`, or `lux`) or compile `brand/tokens/umbra.json` and enforce WCAG AA contrast and zero color drift.'],
+  ['`umbra prompt`', '`list`, `set <style>`, `--json`', 'List or switch Starship prompt layouts (`eclipse`, `zen`, `capsule`, `orbit`) across all three color palettes without re-running setup.'],
+  ['`umbra cheat`', '`[query]`, `--online`, `--insert`, `--category`, `--theme`, `--json`', 'Open the centered Spotlight cheatsheet modal offline (curated catalog, `mise` tools, custom Markdown, local `tealdeer`). Press `Ctrl+O` or pass `--online` for `cheat.sh`.'],
+  ['`umbra tool`', '`list`, `info <id>`, `add <id...>`, `remove <id...>`, `--dry-run`, `--json`', 'Inspect, add, or remove universal `mise` tools in `manifest.json` with Mode policy enforcement and cache refresh.'],
+  ['`umbra update`', '`--self`, `--tools`, `--latest`, `--check`, `--dry-run`, `--json`', 'Update Umbra binaries (SHA-256 verified), `mise` tools (`--locked` by default, `--latest` floating), pinned Fish/Zsh plugins, and `tealdeer` pages.'],
+  ['`umbra clean`', '`--cache`, `--dry-run`, `--json`', 'Prune unused `mise` installs, keep the 5 newest setup logs, remove unreferenced backup files, and optionally clear caches.'],
+  ['`umbra-tui`', '`setup`, `spotlight`, `--dry-run`, `--skip-packages`, `--skip-tools`', 'Bubble Tea v2 frontend (isolated in `tui/`). `umbra setup` opens the wizard; `umbra cheat` opens the Spotlight modal.'],
 ];
 
 const commandTable = [
@@ -72,12 +77,12 @@ ${modeTable}
 
 ## The setup manifest
 
-\`umbra setup\` reads \`~/.config/umbra/manifest.json\` (Windows: \`%APPDATA%\\umbra\`), which \`umbra-tui\` writes. It is version 2, and a version 1 file still loads. Loading is strict: an unknown field is an error naming the file. It never holds the Mode, a password or a token.
+\`umbra setup\` reads \`~/.config/umbra/manifest.json\` (Windows: \`%APPDATA%\\umbra\`), which \`umbra-tui\` writes. It is version 3, and version 1 and 2 files still load. Loading is strict: an unknown field is an error naming the file. It never holds the Mode, a password or a token.
 
 | Field | Meaning |
 |---|---|
-| \`version\` | \`2\` |
-| \`theme\`, \`lang\` | \`umbra\`, \`void\` or \`lux\`; an optional language code |
+| \`version\` | \`3\` |
+| \`theme\`, \`prompt\`, \`lang\` | \`umbra\`, \`void\` or \`lux\`; \`eclipse\`, \`zen\`, \`capsule\` or \`orbit\`; an optional language code |
 | \`profile\` | \`minimal\`, \`default\` or \`full\`: each includes the one before |
 | \`tools\` | \`{"add":[…],"remove":[…]}\`: tool ids to add to or remove from the profile |
 | \`user\` | \`{"name":…,"create":true}\`: the person the run is for; absent means whoever runs it |

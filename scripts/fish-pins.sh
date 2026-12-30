@@ -1,18 +1,16 @@
 #!/usr/bin/env bash
-# fish-pins.sh — fills in the content checksums of manifests/fish.json (D29).
+# fish-pins.sh — fills in the content checksums of manifests/fish.json (D29, ADR 0068).
 #
 # Each pin's sha256 is a content checksum, not the tarball's: GitHub does not promise
 # byte-stable tarballs. It is the sha256 of the text made of one line per file the installer
 # extracts (regular files under functions/, conf.d/ and completions/), sorted by relative path:
 # "<relative path>\t<hex sha256 of the file>\n". internal/fishplug computes the same checksum
-# from the downloaded tarball and refuses a plugin that does not match.
+# from the downloaded codeload tarball and refuses a plugin that does not match.
 #
-# Caveat: codeload tarballs are `git archive` output, a git clone is not. A plugin that uses
-# export-ignore or export-subst in .gitattributes would have files in the clone that the
-# tarball lacks (or different content), and the pin would not verify at install time. None of
-# the pinned plugins do; check .gitattributes when adding one.
+# Downloading the codeload tarball directly avoids .gitattributes export-ignore/export-subst
+# drift between a git clone and what `internal/fishplug` installs.
 #
-#   scripts/fish-pins.sh           clone each pin's repo at its tag and rewrite its sha256
+#   scripts/fish-pins.sh           download each pin's codeload tarball and rewrite its sha256
 #   scripts/fish-pins.sh --sum DIR print the checksum of the plugin tree in DIR
 set -euo pipefail
 
@@ -45,26 +43,35 @@ if [ "${1:-}" = "--sum" ]; then
   exit 0
 fi
 
-command -v git >/dev/null || { echo "fish-pins: git is not installed" >&2; exit 1; }
+command -v curl >/dev/null || { echo "fish-pins: curl is not installed" >&2; exit 1; }
+command -v tar >/dev/null || { echo "fish-pins: tar is not installed" >&2; exit 1; }
 command -v python3 >/dev/null || { echo "fish-pins: python3 is not installed" >&2; exit 1; }
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 MANIFEST="$ROOT/manifests/fish.json"
 
-# "repo ref" per pin.
+# "repo ref url" per pin.
 pins=$(python3 -I -c '
 import json, sys
 for p in json.load(open(sys.argv[1]))["plugins"]:
-    print(p["repo"], p["ref"])
+    print(p["repo"], p["ref"], p["url"])
 ' "$MANIFEST")
 
 sums="$work/sums.txt"
 : > "$sums"
-while read -r repo ref; do
-  dir="$work/$(echo "$repo" | tr / _)"
-  git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$ref" "https://github.com/$repo" "$dir"
+while read -r repo ref url; do
+  safe=$(echo "$repo" | tr / _)
+  tgz="$work/${safe}.tar.gz"
+  dir="$work/${safe}"
+  mkdir -p "$dir"
+  curl -fsSL "$url" -o "$tgz"
+  tar -xzf "$tgz" -C "$dir" --strip-components=1
   s=$(sum "$dir")
+  if [ "$s" = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" ]; then
+    echo "fish-pins: $repo@$ref extracted no files under functions/, conf.d/ or completions/" >&2
+    exit 1
+  fi
   echo "fish-pins: $repo@$ref $s"
   echo "$repo $s" >> "$sums"
 done <<< "$pins"

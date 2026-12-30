@@ -92,6 +92,13 @@ func (r *stageRun) shellStage(ctx context.Context) stages.Outcome {
 		}
 		out.Counts["plugins"] = len(pins)
 	}
+	if shell == umbra.ShellZsh {
+		n, err := r.e.installZshPlugins(ctx, r.env.HomeDir)
+		if err != nil {
+			return fail(err)
+		}
+		out.Counts["plugins"] = n
+	}
 	r.send("shell", name, "ok", name)
 	return out
 }
@@ -158,6 +165,40 @@ func (e *engine) loadFishPins() ([]fishplug.Pin, error) {
 		return nil, fmt.Errorf("parse fish.json: %w", err)
 	}
 	return doc.Plugins, nil
+}
+
+// loadZshPins reads manifests/zsh.json (or the engine's override).
+func (e *engine) loadZshPins() ([]fishplug.Pin, error) {
+	if e.zshPins != nil {
+		return e.zshPins, nil
+	}
+	raw, err := fs.ReadFile(e.fsys, "zsh.json")
+	if err != nil {
+		return nil, fmt.Errorf("read zsh.json: %w", err)
+	}
+	var doc struct {
+		Plugins []fishplug.Pin `json:"plugins"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return nil, fmt.Errorf("parse zsh.json: %w", err)
+	}
+	return doc.Plugins, nil
+}
+
+// installZshPlugins installs pinned Antidote/Zsh plugins into homeDir.
+func (e *engine) installZshPlugins(ctx context.Context, homeDir string) (int, error) {
+	pins, err := e.loadZshPins()
+	if err != nil {
+		return 0, err
+	}
+	get := e.zshGet
+	if get == nil {
+		get = httpGet
+	}
+	if err := fishplug.InstallZsh(ctx, get, pins, homeDir); err != nil {
+		return 0, err
+	}
+	return len(pins), nil
 }
 
 // httpGet downloads a plugin tarball from codeload.github.com (no API, no token).

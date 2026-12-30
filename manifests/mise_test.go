@@ -143,9 +143,56 @@ func TestFishPinsAreComplete(t *testing.T) {
 			t.Errorf("%s: sha256 %q is not 64 hex characters: run scripts/fish-pins.sh", p.Repo, p.SHA256)
 		}
 	}
-	want := []string{"jorgebucaran/fisher@4.4.8", "PatrickF1/fzf.fish@v11.0", "jorgebucaran/autopair.fish@1.0.4"}
+	want := []string{
+		"jorgebucaran/fisher@4.4.8",
+		"PatrickF1/fzf.fish@v11.0",
+		"jorgebucaran/autopair.fish@1.0.4",
+		"meaningful-ooo/sponge@1.1.0",
+		"nickeb96/puffer-fish@v1.1.0",
+		"gazorby/fish-abbreviation-tips@v0.7.0",
+		"franciscolourenco/done@1.21.1",
+	}
 	if !slices.Equal(repos, want) {
 		t.Fatalf("plugins = %v, want %v", repos, want)
+	}
+}
+
+func TestZshPinsAreComplete(t *testing.T) {
+	b, err := manifests.FS.ReadFile("zsh.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Plugins []struct {
+			Repo   string `json:"repo"`
+			Ref    string `json:"ref"`
+			URL    string `json:"url"`
+			SHA256 string `json:"sha256"`
+		} `json:"plugins"`
+	}
+	if err := json.Unmarshal(b, &doc); err != nil {
+		t.Fatal(err)
+	}
+	var repos []string
+	for _, p := range doc.Plugins {
+		repos = append(repos, p.Repo+"@"+p.Ref)
+		want := "https://codeload.github.com/" + p.Repo + "/tar.gz/refs/tags/" + p.Ref
+		if p.URL != want {
+			t.Errorf("%s: url = %q, want %q", p.Repo, p.URL, want)
+		}
+		if !regexp.MustCompile(`^[0-9a-f]{64}$`).MatchString(p.SHA256) {
+			t.Errorf("%s: sha256 %q is not 64 hex characters: run scripts/zsh-pins.sh", p.Repo, p.SHA256)
+		}
+	}
+	want := []string{
+		"mattmc3/antidote@v2.4.0",
+		"Aloxaf/fzf-tab@v1.3.0",
+		"zsh-users/zsh-completions@0.36.0",
+		"zsh-users/zsh-autosuggestions@v0.7.1",
+		"zdharma-continuum/fast-syntax-highlighting@v1.56",
+	}
+	if !slices.Equal(repos, want) {
+		t.Fatalf("zsh plugins = %v, want %v", repos, want)
 	}
 }
 

@@ -183,7 +183,7 @@ func (e *engine) prepare(env umbra.Environment, rootRun bool, m umbra.SetupManif
 	} else if stored, err = deploy.ReadMode(env.StateDir); err != nil {
 		return prepared{}, err
 	}
-	sel := umbra.Selection{Mode: opts.Mode, Theme: m.Theme, Skip: skipShells(env.OS, m.Shell.Name)}
+	sel := umbra.Selection{Mode: opts.Mode, Theme: m.Theme, Prompt: m.Prompt, Skip: skipShells(env.OS, m.Shell.Name)}
 	if err := pickMode(stored, &sel, true); err != nil {
 		return prepared{}, err
 	}
@@ -291,6 +291,11 @@ func (e *engine) normalizeManifest(m umbra.SetupManifest) (umbra.SetupManifest, 
 		return m, err
 	}
 	m.Theme = t
+	ps, err := umbra.ParsePromptStyle(string(m.Prompt))
+	if err != nil {
+		return m, err
+	}
+	m.Prompt = ps
 	if m.Shell.Name == "" {
 		m.Shell.Name = umbra.ShellFish
 	}
@@ -340,6 +345,7 @@ func (e *engine) SetupCatalog() (umbra.SetupCatalog, error) {
 	c := umbra.SetupCatalog{
 		Profiles: []umbra.Profile{umbra.ProfileMinimal, umbra.ProfileDefault, umbra.ProfileFull},
 		Shells:   []umbra.ShellName{umbra.ShellFish, umbra.ShellZsh, umbra.ShellBash},
+		Prompts:  umbra.AllPromptStyles(),
 	}
 	for _, t := range e.bundle.Tools.Tools {
 		ct := umbra.CatalogTool{ID: t.ID, Category: t.Category, Description: t.Description, WorkSafe: t.WorkSafe, Login: len(t.Login) > 0}

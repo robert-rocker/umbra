@@ -45,7 +45,7 @@ func Load(path string) (umbra.SetupManifest, error) {
 		return m, fmt.Errorf("%s: unexpected data after the manifest", path)
 	}
 	switch m.Version {
-	case 1: // v1 had no shell: it gains the default one
+	case 1, 2: // v1 had no shell; v1/v2 had no prompt: default to fish / eclipse
 		m.Version = umbra.SetupManifestVersion
 	case umbra.SetupManifestVersion:
 	default:
@@ -55,6 +55,9 @@ func Load(path string) (umbra.SetupManifest, error) {
 		return m, fmt.Errorf("%s: %w", path, err)
 	}
 	if m.Theme, err = umbra.ParseThemeVariant(string(m.Theme)); err != nil {
+		return m, fmt.Errorf("%s: %w", path, err)
+	}
+	if m.Prompt, err = umbra.ParsePromptStyle(string(m.Prompt)); err != nil {
 		return m, fmt.Errorf("%s: %w", path, err)
 	}
 	if m.Shell.Name == "" {
@@ -85,6 +88,9 @@ func Validate(m umbra.SetupManifest) error {
 		if err := ValidUserName(m.User.Name); err != nil {
 			return err
 		}
+	}
+	if _, err := umbra.ParsePromptStyle(string(m.Prompt)); err != nil {
+		return err
 	}
 	if !slices.Contains([]umbra.ShellName{umbra.ShellFish, umbra.ShellZsh, umbra.ShellBash}, m.Shell.Name) {
 		return fmt.Errorf("shell.name %q: must be fish, zsh or bash", m.Shell.Name)

@@ -47,6 +47,51 @@ func fakeFish(t *testing.T, e *engine, good bool) {
 	}
 }
 
+// fakeZsh gives the engine pinned Zsh/Antidote tarballs served in memory.
+func fakeZsh(t *testing.T, e *engine, good bool) {
+	t.Helper()
+	specs := []struct {
+		repo, ref, entry, body string
+	}{
+		{"mattmc3/antidote", "v2.4.0", "antidote.zsh", "# antidote\n"},
+		{"Aloxaf/fzf-tab", "v1.3.0", "fzf-tab.plugin.zsh", "# fzf-tab\n"},
+		{"zsh-users/zsh-completions", "0.36.0", "src/_umbra", "#compdef umbra\n"},
+		{"zsh-users/zsh-autosuggestions", "v0.7.1", "zsh-autosuggestions.zsh", "# autosuggestions\n"},
+		{"zdharma-continuum/fast-syntax-highlighting", "v1.56", "fast-syntax-highlighting.plugin.zsh", "# fsh\n"},
+	}
+	blobs := make(map[string][]byte, len(specs))
+	pins := make([]fishplug.Pin, 0, len(specs))
+	for _, s := range specs {
+		var buf bytes.Buffer
+		zw := gzip.NewWriter(&buf)
+		tw := tar.NewWriter(zw)
+		top := strings.ReplaceAll(s.repo, "/", "-") + "-" + s.ref
+		_ = tw.WriteHeader(&tar.Header{Name: top + "/" + s.entry, Mode: 0o644, Size: int64(len(s.body)), Typeflag: tar.TypeReg})
+		_, _ = tw.Write([]byte(s.body))
+		_ = tw.Close()
+		_ = zw.Close()
+		tgz := buf.Bytes()
+		sum, err := fishplug.TarballAllChecksum(bytes.NewReader(tgz))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !good && s.repo == "Aloxaf/fzf-tab" {
+			sum = strings.Repeat("0", 64)
+		}
+		url := "https://codeload.example/zsh/" + s.repo
+		blobs[url] = tgz
+		pins = append(pins, fishplug.Pin{Repo: s.repo, Ref: s.ref, URL: url, SHA256: sum})
+	}
+	e.zshPins = pins
+	e.zshGet = func(u string) (io.ReadCloser, error) {
+		data, ok := blobs[u]
+		if !ok {
+			return nil, os.ErrNotExist
+		}
+		return io.NopCloser(bytes.NewReader(data)), nil
+	}
+}
+
 func withShell(name umbra.ShellName, makeDefault *bool) umbra.SetupManifest {
 	m := minimal()
 	m.Shell = umbra.SetupShell{Name: name, MakeDefault: makeDefault}
@@ -420,10 +465,13 @@ func TestShellStageZshInstallsPluginsAndDeploysModules(t *testing.T) {
 			if err != nil || !rep.OK {
 				t.Fatalf("setup: %+v, %v", rep, err)
 			}
-			for _, pkg := range []string{"zsh", "zsh-autosuggestions", "zsh-syntax-highlighting"} {
-				wantSuffix := tc.pmTail + pkg
-				if !slices.ContainsFunc(r.calls, func(c string) bool { return strings.HasSuffix(c, wantSuffix) }) {
-					t.Errorf("missing package install %q; calls=%v", wantSuffix, r.calls)
+			if !slices.ContainsFunc(r.calls, func(c string) bool { return strings.HasSuffix(c, tc.pmTail+"zsh") }) {
+				t.Errorf("missing package install %q; calls=%v", tc.pmTail+"zsh", r.calls)
+			}
+			for _, dropped := range []string{"zsh-autosuggestions", "zsh-syntax-highlighting"} {
+				wantSuffix := tc.pmTail + dropped
+				if slices.ContainsFunc(r.calls, func(c string) bool { return strings.HasSuffix(c, wantSuffix) }) {
+					t.Errorf("OS package %q should not be installed; calls=%v", dropped, r.calls)
 				}
 			}
 			zshrcBytes, err := os.ReadFile(filepath.Join(home, ".zshrc"))
@@ -462,10 +510,26 @@ func TestShellStageZshInstallsPluginsAndDeploysModules(t *testing.T) {
 				t.Fatal(err)
 			}
 			plugs := string(plugBytes)
-			autoIdx := strings.Index(plugs, "zsh-autosuggestions.zsh")
-			synIdx := strings.Index(plugs, "zsh-syntax-highlighting.zsh")
-			if autoIdx < 0 || synIdx < 0 || autoIdx >= synIdx {
-				t.Fatalf("plugins.zsh must source autosuggestions before syntax highlighting:\n%s", plugs)
+			if !strings.Contains(plugs, "plugins.zsh") || !strings.Contains(plugs, "antidote") {
+				t.Fatalf("plugins.zsh must load static Antidote bundle:\n%s", plugs)
+			}
+			// Static bundle installed under ~/.cache/zsh/plugins.zsh with fzf-tab -> autosuggestions -> fast-syntax-highlighting.
+			bundleBytes, err := os.ReadFile(filepath.Join(home, ".cache", "zsh", "plugins.zsh"))
+			if err != nil {
+				t.Fatalf("missing static zsh plugins bundle: %v", err)
+			}
+			bundle := string(bundleBytes)
+			tabIdx := strings.Index(bundle, "Aloxaf/fzf-tab/fzf-tab.plugin.zsh")
+			autoIdx := strings.Index(bundle, "zsh-users/zsh-autosuggestions/zsh-autosuggestions.zsh")
+			fshIdx := strings.Index(bundle, "zdharma-continuum/fast-syntax-highlighting/fast-syntax-highlighting.plugin.zsh")
+			if tabIdx < 0 || autoIdx < 0 || fshIdx < 0 || !(tabIdx < autoIdx && autoIdx < fshIdx) {
+				t.Fatalf("static bundle load order wrong:\n%s", bundle)
+			}
+			if _, err := os.Stat(filepath.Join(home, ".config", "zsh", ".zsh_plugins.txt")); err != nil {
+				t.Fatalf("missing .zsh_plugins.txt: %v", err)
+			}
+			if _, err := os.Stat(filepath.Join(home, ".cache", "umbra", "cmd-hints.tsv")); err != nil {
+				t.Fatalf("missing cmd-hints.tsv: %v", err)
 			}
 			colorsBytes, err := os.ReadFile(filepath.Join(home, ".config", "zsh", "colors.zsh"))
 			if err != nil || !strings.Contains(string(colorsBytes), "FZF_DEFAULT_OPTS") {
@@ -486,6 +550,19 @@ func TestShellStageZshInstallsPluginsAndDeploysModules(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestShellStageZshBadChecksumFails(t *testing.T) {
+	r := &flakyRunner{}
+	eng, _ := setupEngine(t, r)
+	fakeZsh(t, eng.(*engine), false)
+	rep, err := eng.Setup(withShell(umbra.ShellZsh, nil), umbra.SetupOptions{Mode: umbra.ModePersonal}, nil)
+	if err == nil && rep.OK {
+		t.Fatalf("expected setup failure for bad zsh checksum, got %+v", rep)
+	}
+	if got := stageStatus(rep)[umbra.StageShell]; got != umbra.StageFailed {
+		t.Fatalf("shell stage = %q, want failed", got)
 	}
 }
 

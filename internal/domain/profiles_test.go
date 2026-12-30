@@ -79,7 +79,7 @@ func TestProfilesNest(t *testing.T) {
 
 func TestMinimalProfile(t *testing.T) {
 	got := resolve(t, umbra.ModePersonal, umbra.ProfileMinimal, umbra.ToolDelta{})
-	want := []string{"starship", "ripgrep", "fd", "bat", "eza", "fzf", "zoxide", "gh"}
+	want := []string{"starship", "ripgrep", "fd", "bat", "eza", "fzf", "zoxide", "gh", "tealdeer", "delta", "carapace"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("minimal = %v, want %v", got, want)
 	}
@@ -88,7 +88,7 @@ func TestMinimalProfile(t *testing.T) {
 func TestDefaultAddsDevAndAI(t *testing.T) {
 	minimal := resolve(t, umbra.ModePersonal, umbra.ProfileMinimal, umbra.ToolDelta{})
 	def := resolve(t, umbra.ModePersonal, umbra.ProfileDefault, umbra.ToolDelta{})
-	want := append(slices.Clone(minimal), "just", "lazygit", "fastfetch", "neovim", "zellij", "node", "pnpm", "uv", "claude", "copilot")
+	want := append(slices.Clone(minimal), "just", "lazygit", "fastfetch", "neovim", "zellij", "node", "pnpm", "uv", "jq", "yq", "btop", "glow", "claude", "copilot")
 	if !slices.Equal(sorted(def), sorted(want)) {
 		t.Fatalf("default = %v, want %v", sorted(def), sorted(want))
 	}

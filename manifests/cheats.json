@@ -1,0 +1,319 @@
+{
+  "entries": [
+    {
+      "id": "umbra-setup",
+      "title": "umbra setup",
+      "category": "umbra",
+      "summary": "Run the interactive setup wizard or apply manifest.json",
+      "command": "umbra setup",
+      "body": "Launches umbra-tui on a TTY when no --manifest is supplied. Re-run anytime to reconcile tools, configs, prompt style, and shell plugins.",
+      "tags": ["bootstrap", "wizard", "install"]
+    },
+    {
+      "id": "umbra-update",
+      "title": "umbra update",
+      "category": "umbra",
+      "summary": "Reproducible locked update of Umbra, tools, plugins, and tldr",
+      "command": "umbra update",
+      "body": "Checks for a signed Umbra release, runs `mise install --locked`, syncs pinned Fish/Zsh plugins, updates tealdeer offline pages, and rebuilds shell caches.",
+      "tags": ["upgrade", "locked", "sync"]
+    },
+    {
+      "id": "umbra-update-latest",
+      "title": "umbra update --latest",
+      "category": "umbra",
+      "summary": "Floating upgrade of mise tools and shell plugins",
+      "command": "umbra update --latest",
+      "body": "Opt-in floating update: runs `mise upgrade`, updates Fisher/Antidote plugins, refreshes tealdeer pages, and regenerates command hints.",
+      "tags": ["upgrade", "floating", "mise"]
+    },
+    {
+      "id": "umbra-tool-list",
+      "title": "umbra tool list",
+      "category": "umbra",
+      "summary": "List catalog tools with selection and install status",
+      "command": "umbra tool list",
+      "body": "Shows every universal mise tool in manifests/tools.json, whether it is selected in your profile, installed on PATH, or blocked by work Mode.",
+      "tags": ["mise", "catalog", "tools"]
+    },
+    {
+      "id": "umbra-tool-add",
+      "title": "umbra tool add",
+      "category": "umbra",
+      "summary": "Add a tool to manifest.json and install via mise",
+      "command": "umbra tool add dust",
+      "body": "Resolves dependencies, enforces Mode work_safe policy, records the delta in manifest.json, installs via mise, and refreshes command hints.",
+      "tags": ["mise", "install", "add"]
+    },
+    {
+      "id": "umbra-tool-remove",
+      "title": "umbra tool remove",
+      "category": "umbra",
+      "summary": "Remove a tool from manifest.json and uninstall via mise",
+      "command": "umbra tool remove dust",
+      "body": "Updates manifest.json deltas, runs `mise unuse --global`, and refreshes shell/hint caches.",
+      "tags": ["mise", "uninstall", "remove"]
+    },
+    {
+      "id": "umbra-prompt-set",
+      "title": "umbra prompt set",
+      "category": "umbra",
+      "summary": "Switch Starship prompt style (eclipse, zen, capsule, orbit)",
+      "command": "umbra prompt set zen",
+      "body": "Updates manifest.json and redeploys ~/.config/starship.toml with all three Umbra palettes. Custom ~/.config/umbra/starship.toml overrides are preserved.",
+      "tags": ["starship", "prompt", "style"]
+    },
+    {
+      "id": "umbra-theme-set",
+      "title": "umbra theme set",
+      "category": "umbra",
+      "summary": "Switch color palette (umbra, void, lux) live",
+      "command": "umbra theme set void",
+      "body": "Updates manifest.json and redeploys themed configs while keeping your active prompt style.",
+      "tags": ["theme", "palette", "colors"]
+    },
+    {
+      "id": "umbra-cheat",
+      "title": "umbra cheat",
+      "category": "umbra",
+      "summary": "Open the Spotlight cheatsheet modal (Alt+/ or Ctrl+/)",
+      "command": "umbra cheat",
+      "body": "Searches Umbra's curated catalog, mise tools, ~/.config/umbra/cheats/*.md, and local tealdeer pages offline. Press Ctrl+O inside Spotlight (or pass --online) for cheat.sh.",
+      "tags": ["spotlight", "cheatsheet", "help", "tldr"]
+    },
+    {
+      "id": "umbra-doctor",
+      "title": "umbra doctor",
+      "category": "umbra",
+      "summary": "Check host OS, git, mise, prompt, plugins, and caches",
+      "command": "umbra doctor",
+      "body": "Runs health diagnostics across OS packages, mise, prompt configuration, Fish/Zsh plugin bundles, and command hint / tealdeer caches.",
+      "tags": ["diagnostics", "health", "check"]
+    },
+    {
+      "id": "umbra-clean",
+      "title": "umbra clean",
+      "category": "umbra",
+      "summary": "Prune unused mise installs, old setup logs, and stale backups",
+      "command": "umbra clean",
+      "body": "Runs `mise prune --yes`, retains the 5 newest setup logs, and removes unreferenced backup files while keeping active state.json rollback targets. Pass --cache to clear caches.",
+      "tags": ["prune", "cleanup", "cache"]
+    },
+    {
+      "id": "umbra-diff",
+      "title": "umbra diff",
+      "category": "umbra",
+      "summary": "Compare desired dotfiles against disk and SHA-256 ledger",
+      "command": "umbra diff",
+      "body": "Shows which managed configs are in sync, drifted, or pending deployment without modifying any files.",
+      "tags": ["drift", "configs", "status"]
+    },
+    {
+      "id": "umbra-mode-set",
+      "title": "umbra mode set",
+      "category": "umbra",
+      "summary": "Preview and switch between personal and work Mode",
+      "command": "umbra mode set work",
+      "body": "Enforces the strict personal/work boundary (ADR 0055). Pass --dry-run to preview changes before applying.",
+      "tags": ["mode", "policy", "work", "personal"]
+    },
+    {
+      "id": "key-spotlight",
+      "title": "Alt+/ or Ctrl+/",
+      "category": "keys",
+      "summary": "Open Umbra Spotlight and insert command into prompt",
+      "command": "umbra cheat --insert",
+      "body": "Bound in Fish, Zsh, and PowerShell. Opens the centered Spotlight modal; pressing Enter inserts the chosen command without executing it.",
+      "tags": ["hotkey", "spotlight", "cheatsheet", "search"]
+    },
+    {
+      "id": "key-fzf-history",
+      "title": "Ctrl+R",
+      "category": "keys",
+      "summary": "Fuzzy search shell command history (fzf)",
+      "command": "Ctrl+R",
+      "body": "Interactively search past commands with fzf. Type multiple space-separated tokens to narrow matches.",
+      "tags": ["fzf", "history", "hotkey"]
+    },
+    {
+      "id": "key-fzf-files",
+      "title": "Ctrl+T",
+      "category": "keys",
+      "summary": "Fuzzy pick files into the command line (fzf)",
+      "command": "Ctrl+T",
+      "body": "Uses fd/fzf to pick one or more files and insert their paths directly into your prompt.",
+      "tags": ["fzf", "files", "fd", "hotkey"]
+    },
+    {
+      "id": "key-fzf-cd",
+      "title": "Alt+C",
+      "category": "keys",
+      "summary": "Fuzzy jump into a subdirectory (fzf)",
+      "command": "Alt+C",
+      "body": "Searches subdirectories beneath the current folder and immediately cd's into the selection.",
+      "tags": ["fzf", "cd", "directory", "hotkey"]
+    },
+    {
+      "id": "key-fzf-fish",
+      "title": "Ctrl+Alt+F / L / S / P",
+      "category": "keys",
+      "summary": "fzf.fish shortcuts: Files, git Log, git Status, Processes",
+      "command": "Ctrl+Alt+F",
+      "body": "Provided by pinned PatrickF1/fzf.fish:\n- Ctrl+Alt+F: search directory files\n- Ctrl+Alt+L: search git log\n- Ctrl+Alt+S: search git status\n- Ctrl+Alt+P: search running processes",
+      "tags": ["fish", "fzf", "git", "processes"]
+    },
+    {
+      "id": "key-tab-menu",
+      "title": "Tab",
+      "category": "keys",
+      "summary": "Interactive completion menu with descriptions (carapace / fzf-tab)",
+      "command": "Tab",
+      "body": "Zsh uses Aloxaf/fzf-tab with carapace multi-shell completions; Fish uses its native muted completion pager with carapace.",
+      "tags": ["completion", "carapace", "fzf-tab"]
+    },
+    {
+      "id": "key-zellij",
+      "title": "Zellij: Ctrl+p / Ctrl+t / Ctrl+s",
+      "category": "keys",
+      "summary": "Pane mode (Ctrl+p), Tab mode (Ctrl+t), Scroll/Search mode (Ctrl+s)",
+      "command": "zellij",
+      "body": "Key Zellij modes:\n- Ctrl+p then n/d/r: new, down, right pane\n- Ctrl+t then n/x: new/close tab\n- Ctrl+s then s: search scrollback\n- Ctrl+o then d: detach session",
+      "tags": ["zellij", "multiplexer", "panes", "tabs"]
+    },
+    {
+      "id": "key-nvim",
+      "title": "Neovim: <Space> leader",
+      "category": "keys",
+      "summary": "Leader key mappings in Umbra's Neovim config",
+      "command": "nvim",
+      "body": "Umbra sets <Space> as leader. Use :help, :checkhealth, and standard modal navigation (hjkl, w/b, /, :wq).",
+      "tags": ["neovim", "nvim", "editor", "leader"]
+    },
+    {
+      "id": "key-lazygit",
+      "title": "Lazygit: ?",
+      "category": "keys",
+      "summary": "Show context keybindings inside lazygit",
+      "command": "lazygit",
+      "body": "Common Lazygit keys:\n- Space: stage/unstage file or hunk\n- c: commit staged changes\n- P / p: push / pull\n- ?: list all bindings for the active pane",
+      "tags": ["lazygit", "git", "tui", "lg"]
+    },
+    {
+      "id": "tool-ll",
+      "title": "ll / la / lt",
+      "category": "tools",
+      "summary": "Non-shadowing eza listings (long, all, 2-level tree)",
+      "command": "ll",
+      "body": "Defined without shadowing `ls`:\n- ll: eza -la --icons --git\n- la: eza -la --icons\n- lt: eza --tree --level=2 --icons",
+      "tags": ["eza", "alias", "files", "tree"]
+    },
+    {
+      "id": "tool-mkcd",
+      "title": "mkcd <dir>",
+      "category": "tools",
+      "summary": "Create a directory and immediately cd into it",
+      "command": "mkcd ",
+      "body": "Runs `mkdir -p -- <dir> && cd -- <dir>`. Available in Fish and Zsh.",
+      "tags": ["directory", "shell", "helper"]
+    },
+    {
+      "id": "tool-zoxide",
+      "title": "z <query>",
+      "category": "tools",
+      "summary": "Jump to frequently visited directories with zoxide",
+      "command": "z ",
+      "body": "Use `z proj` to jump directly or `zi` for an interactive fzf directory picker.",
+      "tags": ["zoxide", "cd", "navigation"]
+    },
+    {
+      "id": "tool-rg",
+      "title": "rg <pattern>",
+      "category": "tools",
+      "summary": "Fast recursive regex search respecting .gitignore (ripgrep)",
+      "command": "rg ",
+      "body": "Examples:\n- rg -n TODO src/\n- rg -t go 'func New'\n- rg -l --hidden pattern",
+      "tags": ["ripgrep", "search", "grep"]
+    },
+    {
+      "id": "tool-fd",
+      "title": "fd <name>",
+      "category": "tools",
+      "summary": "Fast user-friendly alternative to find",
+      "command": "fd ",
+      "body": "Examples:\n- fd -e go\n- fd -H config\n- fd -t d test",
+      "tags": ["find", "files", "search"]
+    },
+    {
+      "id": "tool-bat",
+      "title": "bat <file>",
+      "category": "tools",
+      "summary": "Syntax-highlighted pager with line numbers and Git markers",
+      "command": "bat ",
+      "body": "Used as MANPAGER in Umbra (`bat -l man -p`). `cat` is intentionally never shadowed.",
+      "tags": ["pager", "syntax", "view"]
+    },
+    {
+      "id": "tool-jq",
+      "title": "jq '<filter>'",
+      "category": "tools",
+      "summary": "Slice, filter, map, and transform JSON",
+      "command": "jq '.'",
+      "body": "Examples:\n- jq -r '.tools[].id' manifests/tools.json\n- jq 'keys' file.json\n- jq -s 'add' a.json b.json",
+      "tags": ["json", "filter", "parse"]
+    },
+    {
+      "id": "tool-yq",
+      "title": "yq '<filter>'",
+      "category": "tools",
+      "summary": "Query and edit YAML, JSON, and TOML files",
+      "command": "yq '.'",
+      "body": "Examples:\n- yq '.jobs | keys' .github/workflows/ci.yml\n- yq -o json '.' config.yaml",
+      "tags": ["yaml", "toml", "filter"]
+    },
+    {
+      "id": "tool-tldr",
+      "title": "tldr <command>",
+      "category": "tools",
+      "summary": "Concise offline command examples (tealdeer)",
+      "command": "tldr ",
+      "body": "Run `tldr --update` to refresh the offline cache (`umbra update` also runs this best-effort).",
+      "tags": ["tealdeer", "docs", "examples", "cheatsheet"]
+    },
+    {
+      "id": "tool-delta",
+      "title": "delta",
+      "category": "tools",
+      "summary": "Themed syntax-highlighted git diff pager",
+      "command": "git diff",
+      "body": "Configured automatically via GIT_PAGER and ~/.config/umbra/git/delta.gitconfig using the active Umbra palette.",
+      "tags": ["git", "diff", "pager"]
+    },
+    {
+      "id": "tool-btop",
+      "title": "btop",
+      "category": "tools",
+      "summary": "Interactive CPU, memory, disk, and process monitor",
+      "command": "btop",
+      "body": "Styled with ~/.config/btop/themes/umbra.theme.",
+      "tags": ["monitor", "cpu", "processes"]
+    },
+    {
+      "id": "tool-glow",
+      "title": "glow <file.md>",
+      "category": "tools",
+      "summary": "Render Markdown beautifully in the terminal",
+      "command": "glow README.md",
+      "body": "Pass `-p` for paging mode or run `glow` with no args to browse Markdown files in the current directory.",
+      "tags": ["markdown", "docs", "viewer"]
+    },
+    {
+      "id": "tool-dust",
+      "title": "dust [dir]",
+      "category": "tools",
+      "summary": "Visual disk-usage analyzer (included in full profile)",
+      "command": "dust",
+      "body": "Shows a tree bar chart of the largest directories. Install on demand with `umbra tool add dust`.",
+      "tags": ["disk", "usage", "du", "size"]
+    }
+  ]
+}

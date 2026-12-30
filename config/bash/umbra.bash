@@ -26,6 +26,12 @@ fi
 if command -v bat >/dev/null 2>&1; then
   export MANPAGER="bat -l man -p"
 fi
+if command -v delta >/dev/null 2>&1 && [ -f "$XDG_CONFIG_HOME/umbra/git/delta.gitconfig" ]; then
+  export GIT_PAGER="delta --config $XDG_CONFIG_HOME/umbra/git/delta.gitconfig"
+fi
+if [ -f "$XDG_STATE_HOME/umbra/mode" ]; then
+  read -r UMBRA_MODE < "$XDG_STATE_HOME/umbra/mode" 2>/dev/null && export UMBRA_MODE
+fi
 
 case $- in
   *i*)

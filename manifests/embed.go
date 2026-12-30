@@ -7,5 +7,5 @@ import "embed"
 
 // FS holds the default profiles, OS manifests, universal tool catalog, and config catalog.
 //
-//go:embed modes/*.json os/*.json windows-font.json tools.json configs.json fish.json mise.toml mise.lock all:.mise
+//go:embed modes/*.json os/*.json windows-font.json tools.json configs.json fish.json zsh.json cheats.json mise.toml mise.lock all:.mise
 var FS embed.FS

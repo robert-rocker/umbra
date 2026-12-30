@@ -34,6 +34,7 @@ const (
 	ScreenProfile
 	ScreenTools
 	ScreenTheme
+	ScreenPrompt
 	ScreenAITools
 	ScreenAISources
 	ScreenAgents
@@ -52,8 +53,9 @@ const (
 )
 
 var (
-	modeOptions  = []umbra.Mode{umbra.ModePersonal, umbra.ModeWork}
-	themeOptions = []umbra.ThemeVariant{umbra.ThemeUmbra, umbra.ThemeVoid, umbra.ThemeLux}
+	modeOptions   = []umbra.Mode{umbra.ModePersonal, umbra.ModeWork}
+	themeOptions  = []umbra.ThemeVariant{umbra.ThemeUmbra, umbra.ThemeVoid, umbra.ThemeLux}
+	promptOptions = []umbra.PromptStyle{umbra.PromptEclipse, umbra.PromptZen, umbra.PromptCapsule, umbra.PromptOrbit}
 )
 
 type detectedMsg struct {
@@ -134,6 +136,7 @@ type Model struct {
 	modeIdx    int
 	modeLocked bool // the environment has a Mode; only `umbra mode set` changes it (ADR 0055)
 	themeIdx   int
+	promptIdx  int
 	askedTheme umbra.ThemeVariant // --theme: wins over the manifest's theme
 
 	// Per-screen state.
@@ -442,7 +445,11 @@ func (m Model) onDetected(msg detectedMsg) Model {
 	if m.askedTheme != "" {
 		m.man.Theme = m.askedTheme
 	}
+	if m.man.Prompt == "" {
+		m.man.Prompt = umbra.PromptEclipse
+	}
 	m.themeIdx = max(0, slices.Index(themeOptions, m.man.Theme))
+	m.promptIdx = max(0, slices.Index(m.prompts(), m.man.Prompt))
 	if msg.mode != "" {
 		m.modeLocked = true
 		m.modeIdx = max(0, slices.Index(modeOptions, msg.mode))
@@ -506,7 +513,11 @@ func (m Model) flow() []Screen {
 				s = append(s, ScreenDistroName)
 			}
 		}
-		return append(s, ScreenTheme, ScreenTerminal, ScreenReview)
+		s = append(s, ScreenTheme)
+		if d, ok := m.selectedDistro(); ok && d.Family == "powershell" {
+			s = append(s, ScreenPrompt)
+		}
+		return append(s, ScreenTerminal, ScreenReview)
 	}
 	if m.env.IsRoot && m.env.OS == umbra.OSLinux && !m.userKnown {
 		s = append(s, ScreenUser)
@@ -516,10 +527,11 @@ func (m Model) flow() []Screen {
 	}
 	s = append(s, ScreenShell, ScreenProfile, ScreenTools)
 	// Skip Theme inside WSL when it already arrived from Windows (still toggleable via 't').
+	// ScreenPrompt is always shown in Linux/WSL using the carried theme (ADR 0069).
 	if !(m.fromWindows && m.askedTheme != "") {
 		s = append(s, ScreenTheme)
 	}
-	return append(s, ScreenAITools, ScreenAISources, ScreenAgents, ScreenGH, ScreenReview)
+	return append(s, ScreenPrompt, ScreenAITools, ScreenAISources, ScreenAgents, ScreenGH, ScreenReview)
 }
 
 // gate sends the person from the review to what the run needs before it can start: as root,
@@ -554,6 +566,8 @@ func (m Model) enter(s Screen) Model {
 		m.cur = max(0, slices.Index(m.shells(), m.man.Shell.Name))
 	case ScreenProfile:
 		m.cur = max(0, slices.Index(m.profiles(), m.man.Profile))
+	case ScreenPrompt:
+		m.promptIdx = max(0, slices.Index(m.prompts(), m.man.Prompt))
 	case ScreenDistroName:
 		if m.distroCustomName == "" {
 			if d, ok := m.selectedDistro(); ok {
@@ -709,6 +723,8 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.updateToolsTree(msg)
 	case ScreenTheme:
 		return m.updateTheme(key)
+	case ScreenPrompt:
+		return m.updatePrompt(key)
 	case ScreenAITools:
 		return m.updateAITools(key)
 	case ScreenAISources:
@@ -808,6 +824,8 @@ func (m Model) View() tea.View {
 		m.viewToolsTree(&body, st)
 	case ScreenTheme:
 		m.viewTheme(&body, st)
+	case ScreenPrompt:
+		m.viewPrompt(&body, st)
 	case ScreenAITools:
 		m.viewAITools(&body, st)
 	case ScreenAISources:

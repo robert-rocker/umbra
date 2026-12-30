@@ -27,18 +27,25 @@ var commands = []command{
 	{name: "doctor", summary: "Check the environment, the AI tools and the Agents"},
 	{name: "ai", summary: "Run the AI-Standard tool (setup, init, profile, route, status)"},
 	{name: "orchestrator", summary: "Run the Orchestrator (check, scout, worker, ui, units, secrets)", subs: []string{"check", "scout", "worker", "ui", "units", "runs", "retry", "enqueue", "smoke", "secrets"}},
-	{name: "theme", summary: "Build and check the theme outputs", subs: themeSubs},
+	{name: "theme", summary: "Build, check, or switch the active theme palette", subs: themeSubs},
+	{name: "prompt", summary: "List or switch Starship prompt style", subs: []string{"list", "set"}},
+	{name: "cheat", summary: "Search the Spotlight cheatsheet offline (or --online cheat.sh)"},
+	{name: "tool", summary: "List, inspect, add, or remove universal mise tools", subs: []string{"list", "add", "remove", "info"}},
+	{name: "update", summary: "Update Umbra, mise tools, shell plugins, and tealdeer"},
+	{name: "clean", summary: "Prune unused mise installs, old logs, stale backups, and caches"},
 	{name: "completion", summary: "Print the shell completion (zsh or fish)", subs: []string{"zsh", "fish"}},
 	{name: "version", summary: "Print the version"},
 	{name: "help", summary: "Show the commands, or one command's flags"},
 }
 
-var themeSubs = []string{"build", "check", "contrast", "drift", "validate", "verify"}
+var themeSubs = []string{"set", "build", "check", "contrast", "drift", "validate", "verify"}
 
 // values completes a flag's argument.
 var values = map[string][]string{
-	"mode":  {string(umbra.ModePersonal), string(umbra.ModeWork)},
-	"theme": {string(umbra.ThemeUmbra), string(umbra.ThemeVoid), string(umbra.ThemeLux)},
+	"mode":     {string(umbra.ModePersonal), string(umbra.ModeWork)},
+	"theme":    {string(umbra.ThemeUmbra), string(umbra.ThemeVoid), string(umbra.ThemeLux)},
+	"prompt":   {string(umbra.PromptEclipse), string(umbra.PromptZen), string(umbra.PromptCapsule), string(umbra.PromptOrbit)},
+	"category": {string(umbra.CheatAll), string(umbra.CheatUmbra), string(umbra.CheatTools), string(umbra.CheatKeys), string(umbra.CheatTLDR), string(umbra.CheatCustom)},
 }
 
 type flagInfo struct{ name, usage string }
@@ -90,6 +97,10 @@ func flagPaths() [][]string {
 			out = append(out, []string{"theme", "build"})
 		case "mode":
 			out = append(out, []string{"mode"}, []string{"mode", "set"})
+		case "prompt":
+			out = append(out, []string{"prompt", "list"}, []string{"prompt", "set"})
+		case "tool":
+			out = append(out, []string{"tool", "list"}, []string{"tool", "info"}, []string{"tool", "add"}, []string{"tool", "remove"})
 		default:
 			out = append(out, []string{c.name})
 		}

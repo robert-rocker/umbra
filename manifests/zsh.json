@@ -1,0 +1,7 @@
+{"plugins":[
+  {"repo":"mattmc3/antidote","ref":"v2.4.0","url":"https://codeload.github.com/mattmc3/antidote/tar.gz/refs/tags/v2.4.0","sha256":"586085f7e057b21831a5d9318704bdab2fb6a0d64dd8b3ab25eaaf9217cc026c"},
+  {"repo":"Aloxaf/fzf-tab","ref":"v1.3.0","url":"https://codeload.github.com/Aloxaf/fzf-tab/tar.gz/refs/tags/v1.3.0","sha256":"b0553473d3ce5f85b8c083a112b970f746989c391a60a2993c0693d44bbe9328"},
+  {"repo":"zsh-users/zsh-completions","ref":"0.36.0","url":"https://codeload.github.com/zsh-users/zsh-completions/tar.gz/refs/tags/0.36.0","sha256":"a2b7fa51b71e94d390e924ed79b96bfacfa93a40a262aebdfcff17aacc83799a"},
+  {"repo":"zsh-users/zsh-autosuggestions","ref":"v0.7.1","url":"https://codeload.github.com/zsh-users/zsh-autosuggestions/tar.gz/refs/tags/v0.7.1","sha256":"91f9f87c06a9d313563b3b21af1f876e80f4744c9d985bc929ee30b627ad44cf"},
+  {"repo":"zdharma-continuum/fast-syntax-highlighting","ref":"v1.56","url":"https://codeload.github.com/zdharma-continuum/fast-syntax-highlighting/tar.gz/refs/tags/v1.56","sha256":"c529e78e9a4f42bb4d87f0b99f3caf8366da111c7af882ece668da5aaa99b239"}
+]}

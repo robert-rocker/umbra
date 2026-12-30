@@ -26,23 +26,37 @@ fi
 if command -v bat >/dev/null 2>&1; then
   export MANPAGER="bat -l man -p"
 fi
+if command -v delta >/dev/null 2>&1 && [ -f "$XDG_CONFIG_HOME/umbra/git/delta.gitconfig" ]; then
+  export GIT_PAGER="delta --config $XDG_CONFIG_HOME/umbra/git/delta.gitconfig"
+fi
+if [ -f "$XDG_STATE_HOME/umbra/mode" ]; then
+  read -r UMBRA_MODE < "$XDG_STATE_HOME/umbra/mode" 2>/dev/null && export UMBRA_MODE
+fi
 
-# Activate mise universal toolchain when installed (Layer A, ADR 0050).
-if command -v mise >/dev/null 2>&1; then
+_umbra_sc="$XDG_CACHE_HOME/umbra/shell"
+# Activate mise universal toolchain when installed (Layer A, ADR 0050, ADR 0067).
+if [ -s "$_umbra_sc/mise.zsh" ]; then
+  source "$_umbra_sc/mise.zsh"
+elif command -v mise >/dev/null 2>&1; then
   eval "$(mise activate zsh)"
 fi
 
-# Prompt (Starship) and directory jumping (zoxide).
-if command -v starship >/dev/null 2>&1; then
+# Prompt (Starship), directory jumping (zoxide), and completions (carapace).
+if [ -s "$_umbra_sc/starship.zsh" ]; then
+  source "$_umbra_sc/starship.zsh"
+elif command -v starship >/dev/null 2>&1; then
   eval "$(starship init zsh)"
 fi
-if command -v zoxide >/dev/null 2>&1; then
+if [ -s "$_umbra_sc/zoxide.zsh" ]; then
+  source "$_umbra_sc/zoxide.zsh"
+elif command -v zoxide >/dev/null 2>&1; then
   eval "$(zoxide init zsh)"
 fi
+unset _umbra_sc
 
 # Modular configs under ~/.config/zsh/*.zsh (loaded in order).
 ZSH_MODULE_DIR="$XDG_CONFIG_HOME/zsh"
-for _zsh_module in core fzf colors plugins; do
+for _zsh_module in core fzf colors aliases hints plugins; do
   [ -f "$ZSH_MODULE_DIR/${_zsh_module}.zsh" ] && source "$ZSH_MODULE_DIR/${_zsh_module}.zsh"
 done
 unset _zsh_module

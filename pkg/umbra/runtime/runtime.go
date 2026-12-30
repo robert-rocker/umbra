@@ -66,6 +66,9 @@ type engine struct {
 	// fishPins and fishGet replace manifests/fish.json and the download of its tarballs; tests set them.
 	fishPins []fishplug.Pin
 	fishGet  func(url string) (io.ReadCloser, error)
+	// zshPins and zshGet replace manifests/zsh.json and the download of its tarballs; tests set them.
+	zshPins []fishplug.Pin
+	zshGet  func(url string) (io.ReadCloser, error)
 	// mdHTTP fetches the https sources of the person's .md files; nil means a plain client.
 	mdHTTP *http.Client
 	// winGet downloads the Windows font; nil means a plain GET with a timeout. Tests set it.
@@ -177,7 +180,70 @@ func (e *engine) Doctor(sel umbra.Selection) (umbra.DoctorReport, error) {
 		}
 		rep.Checks = append(rep.Checks, e.linuxFreshLoginChecks(ctx, env, true)...)
 	}
+	rep.Checks = append(rep.Checks, e.powerhouseDoctorChecks(env)...)
 	return rep, nil
+}
+
+func (e *engine) powerhouseDoctorChecks(env umbra.Environment) []umbra.CheckResult {
+	if env.HomeDir == "" {
+		return nil
+	}
+	var checks []umbra.CheckResult
+	starshipPath := filepath.Join(env.HomeDir, ".config", "starship.toml")
+	customStarship := filepath.Join(env.ConfigDir, "starship.toml")
+	if _, err := os.Stat(starshipPath); err == nil {
+		active := string(umbra.PromptEclipse)
+		if m, ok, merr := e.LoadSetupManifest(); merr == nil && ok && m.Prompt != "" {
+			active = string(m.Prompt)
+		}
+		msg := fmt.Sprintf("starship.toml present (style: %s)", active)
+		if _, cerr := os.Stat(customStarship); cerr == nil {
+			msg = "custom ~/.config/umbra/starship.toml override active"
+		}
+		checks = append(checks, umbra.CheckResult{
+			Name:     "prompt-config",
+			Category: "prompt",
+			Status:   umbra.CheckPass,
+			Message:  msg,
+		})
+	}
+
+	fishCfg := filepath.Join(env.HomeDir, ".config", "fish", "conf.d", "umbra.fish")
+	zshCfg := filepath.Join(env.HomeDir, ".zshrc")
+	_, hasFishCfg := os.Stat(fishCfg)
+	_, hasZshCfg := os.Stat(zshCfg)
+	if hasFishCfg == nil || hasZshCfg == nil {
+		hintsPath := filepath.Join(env.HomeDir, ".cache", "umbra", "cmd-hints.tsv")
+		_, hasHints := os.Stat(hintsPath)
+		bundleOK := false
+		if hasFishCfg == nil {
+			if _, err := os.Stat(filepath.Join(env.HomeDir, ".config", "fish", "fish_plugins")); err == nil {
+				bundleOK = true
+			}
+		}
+		if hasZshCfg == nil {
+			if _, err := os.Stat(filepath.Join(env.HomeDir, ".cache", "zsh", "plugins.zsh")); err == nil {
+				bundleOK = true
+			}
+		}
+		if hasHints == nil && bundleOK {
+			checks = append(checks, umbra.CheckResult{
+				Name:     "shell-intelligence",
+				Category: "shell",
+				Status:   umbra.CheckPass,
+				Message:  "command hints cache and shell plugin bundle present",
+			})
+		} else {
+			checks = append(checks, umbra.CheckResult{
+				Name:     "shell-intelligence",
+				Category: "shell",
+				Status:   umbra.CheckWarn,
+				Message:  "shell hints cache or plugin bundle missing",
+				Hint:     "run `umbra apply` or `umbra update --tools` to refresh",
+			})
+		}
+	}
+	return checks
 }
 
 func (e *engine) Diff(sel umbra.Selection) (umbra.DiffReport, error) {
@@ -307,8 +373,22 @@ func (e *engine) buildDeployItems(env umbra.Environment, plan umbra.Plan, prefer
 		if !ok {
 			continue
 		}
-		if spec.ID == "zsh-colors" {
-			rendered, err := renderZshColors(themeKey)
+		if spec.ID == "starship" {
+			rendered, srcLabel, err := e.renderStarshipConfig(env, plan.Selection)
+			if err != nil {
+				return nil, fmt.Errorf("render config %s: %w", spec.ID, err)
+			}
+			items = append(items, deploy.Item{
+				ID:          act.ID,
+				Component:   act.Component,
+				SourceLabel: srcLabel,
+				Content:     []byte(rendered),
+				DestPath:    e.expandDest(env, act.Target),
+			})
+			continue
+		}
+		if spec.ID == "zsh-colors" || spec.ID == "fish-colors" || spec.ID == "btop-theme" {
+			rendered, err := renderTokenConfig(spec.ID, themeKey)
 			if err != nil {
 				return nil, fmt.Errorf("render config %s: %w", spec.ID, err)
 			}
@@ -392,14 +472,25 @@ func (e *engine) expandDest(env umbra.Environment, pattern string) string {
 }
 
 func renderConfigPlaceholders(src, themeKey, themeName string) string {
+	batTheme := "Umbra"
+	deltaDark := "true"
+	switch themeKey {
+	case string(umbra.ThemeVoid):
+		batTheme = "Umbra-Void"
+	case string(umbra.ThemeLux):
+		batTheme = "Umbra-Lux"
+		deltaDark = "false"
+	}
 	r := strings.NewReplacer(
 		"{{THEME_KEY}}", themeKey,
 		"{{THEME_NAME}}", themeName,
+		"{{BAT_THEME}}", batTheme,
+		"{{DELTA_DARK}}", deltaDark,
 	)
 	return r.Replace(src)
 }
 
-func renderZshColors(themeKey string) (string, error) {
+func renderTokenConfig(id, themeKey string) (string, error) {
 	tm, err := tokens.Parse(brand.TokensJSON)
 	if err != nil {
 		return "", err
@@ -408,15 +499,55 @@ func renderZshColors(themeKey string) (string, error) {
 		themeKey = string(umbra.ThemeUmbra)
 	}
 	variants := tm.OrderedVariants()
-	for _, v := range variants {
-		if v.Key == themeKey {
-			return tokens.RenderZsh(tm, v), nil
+	var picked *tokens.Variant
+	for i := range variants {
+		if variants[i].Key == themeKey {
+			picked = &variants[i]
+			break
 		}
 	}
-	if len(variants) > 0 {
-		return tokens.RenderZsh(tm, variants[0]), nil
+	if picked == nil && len(variants) > 0 {
+		picked = &variants[0]
 	}
-	return "", fmt.Errorf("no theme variant found for %q", themeKey)
+	if picked == nil {
+		return "", fmt.Errorf("no theme variant found for %q", themeKey)
+	}
+	switch id {
+	case "zsh-colors":
+		return tokens.RenderZsh(tm, *picked), nil
+	case "fish-colors":
+		return tokens.RenderFish(tm, *picked), nil
+	case "btop-theme":
+		return tokens.RenderBtop(tm, *picked), nil
+	default:
+		return "", fmt.Errorf("unknown token config %q", id)
+	}
+}
+
+// renderStarshipConfig returns the user's custom ~/.config/umbra/starship.toml verbatim when
+// present, or compiles the selected theme variant and prompt style from brand tokens (ADR 0069).
+func (e *engine) renderStarshipConfig(env umbra.Environment, sel umbra.Selection) (string, string, error) {
+	customPath := filepath.Join(env.ConfigDir, "starship.toml")
+	if raw, err := os.ReadFile(customPath); err == nil {
+		return string(raw), customPath, nil
+	}
+	promptStyle := sel.Prompt
+	if promptStyle == "" {
+		if m, ok, err := e.LoadSetupManifest(); err == nil && ok && m.Prompt != "" {
+			promptStyle = m.Prompt
+		} else {
+			promptStyle = umbra.PromptEclipse
+		}
+	}
+	themeKey := string(sel.Theme)
+	if themeKey == "" {
+		themeKey = string(umbra.ThemeUmbra)
+	}
+	tm, err := tokens.Parse(brand.TokensJSON)
+	if err != nil {
+		return "", "", err
+	}
+	return tokens.RenderStarshipStyle(tm, themeKey, string(promptStyle)), "config/starship/starship.toml", nil
 }
 
 // loadMiseLock reads mise.lock beside the manifests (ADR 0060). A manifest directory without

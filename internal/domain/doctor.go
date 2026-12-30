@@ -147,16 +147,20 @@ var agentCommands = map[umbra.Mode][]string{
 // environment engine works without them.
 func aiChecks(env umbra.Environment, mode umbra.Mode) []umbra.CheckResult {
 	var out []umbra.CheckResult
-	if hasAnyTool(env.Tools, "python3", "python") {
+	if hasAnyTool(env.Tools, "python3", "python", "uv") {
+		msg := "python is available (umbra ai)"
+		if !hasAnyTool(env.Tools, "python3", "python") {
+			msg = "uv is available to run umbra ai Python"
+		}
 		out = append(out, umbra.CheckResult{
 			Name: "python", Category: "ai", Status: umbra.CheckPass,
-			Message: "python is available (umbra ai)",
+			Message: msg,
 		})
 	} else {
 		out = append(out, umbra.CheckResult{
 			Name: "python", Category: "ai", Status: umbra.CheckWarn,
-			Message: "python 3 is not installed: `umbra ai` cannot run",
-			Hint:    "install python3 with your native package manager",
+			Message: "neither python3 nor uv is installed: `umbra ai` cannot run",
+			Hint:    "run `umbra apply`, which installs uv with mise",
 		})
 	}
 	if env.Tools["uv"] {

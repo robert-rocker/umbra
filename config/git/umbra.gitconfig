@@ -11,10 +11,10 @@
 
 [delta]
 	navigate = true
-	dark = true
+	dark = {{DELTA_DARK}}
 	line-numbers = true
 	side-by-side = false
-	syntax-theme = Umbra
+	syntax-theme = {{BAT_THEME}}
 	file-style = "#2BE4FF bold"
 	file-decoration-style = "#241E3D ul"
 	hunk-header-style = "#8F73FF bold"

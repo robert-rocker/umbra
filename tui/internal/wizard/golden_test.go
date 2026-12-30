@@ -85,7 +85,7 @@ func goldenModelFor(t *testing.T, screen Screen, w, h int, theme umbra.ThemeVari
 			m.rows[4] = stageRow{name: "tools", status: "failed", seconds: 12}
 			m.rep = umbra.SetupReport{
 				OK:      false,
-				LogPath: "/home/dev/.local/state/umbra/setup-20261216T1020Z.log",
+				LogPath: "/home/tester/.local/state/umbra/setup-20261216T1020Z.log",
 				Stages: []umbra.StageResult{
 					{Name: umbra.StageDetect, Status: umbra.StageOK, Seconds: 1},
 					{Name: umbra.StageTools, Status: umbra.StageFailed, Seconds: 12, Failures: []string{"mise couldn't download neovim: HTTP 503"}},
@@ -101,7 +101,7 @@ func goldenModelFor(t *testing.T, screen Screen, w, h int, theme umbra.ThemeVari
 			m.rep = umbra.SetupReport{
 				OK:       true,
 				Seconds:  408,
-				LogPath:  "/home/dev/.local/state/umbra/setup-20261216T1020Z.log",
+				LogPath:  "/home/tester/.local/state/umbra/setup-20261216T1020Z.log",
 				Manifest: umbra.SetupManifest{Profile: umbra.ProfileDefault, Theme: theme, Shell: umbra.SetupShell{Name: umbra.ShellZsh}},
 				Stages:   []umbra.StageResult{{Name: umbra.StageDetect, Status: umbra.StageOK}},
 				Doctor: &umbra.DoctorReport{Mode: umbra.ModeWork, Checks: []umbra.CheckResult{
@@ -127,6 +127,7 @@ func TestGoldenViewMatrix(t *testing.T) {
 		{ScreenDistroTarget, "distroTarget", "Install into archlinux"},
 		{ScreenDistroName, "distroName", "RULES"},
 		{ScreenTools, "tools", "TOOLS"},
+		{ScreenPrompt, "prompt", "PROMPT"},
 		{ScreenReview, "review", "REVIEW"},
 		{ScreenHandoff, "handoff", "HANDOFF"},
 		{ScreenUser, "resume", "FROM WINDOWS"},

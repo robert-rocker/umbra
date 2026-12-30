@@ -751,23 +751,176 @@ func RenderBat(tm *TokenMap, v Variant) string {
 `, tm.Header, BatName(v), strings.Join(genLines, "\n"), strings.Join(bodyLines, "\n"))
 }
 
-// RenderStarship renders Starship prompt config for a variant.
+// RenderStarship renders Starship prompt config for a variant using the default eclipse style.
 func RenderStarship(tm *TokenMap, v Variant) string {
-	var palLines []string
-	for _, name := range CoreNames {
-		palLines = append(palLines, fmt.Sprintf("%s = %q", name, v.C[name]))
+	return RenderStarshipStyle(tm, v.Key, "eclipse")
+}
+
+// RenderStarshipStyle renders a Starship prompt config with all three Umbra color palettes
+// (umbra, void, lux) and the selected layout style (eclipse, zen, capsule, or orbit; ADR 0069).
+func RenderStarshipStyle(tm *TokenMap, activeVariantKey, style string) string {
+	paletteKey := strings.ToLower(strings.TrimSpace(activeVariantKey))
+	if paletteKey != "void" && paletteKey != "lux" {
+		paletteKey = "umbra"
 	}
-	return fmt.Sprintf(`# %s
-# Umbra prompt (Phase 1, ADR 0013); colors come from the palette below.
-"$schema" = 'https://starship.rs/config-schema.json'
+	styleKey := strings.ToLower(strings.TrimSpace(style))
+	if styleKey == "" {
+		styleKey = "eclipse"
+	}
 
-palette = "umbra"
-add_newline = true
-command_timeout = 500
+	var palettes strings.Builder
+	for _, v := range tm.OrderedVariants() {
+		fmt.Fprintf(&palettes, "\n[palettes.%s]\n", v.Key)
+		for _, name := range CoreNames {
+			fmt.Fprintf(&palettes, "%s = %q\n", name, v.C[name])
+		}
+	}
 
-format = """
-[╭─](ultraviolet)$username$hostname$directory$git_branch$git_status$nodejs$python$rust$docker_context$kubernetes
-[╰─](ultraviolet)$character"""
+	var body string
+	switch styleKey {
+	case "zen":
+		body = `format = """
+$directory$git_branch$git_status
+$character"""
+right_format = """$cmd_duration"""
+
+[character]
+success_symbol = "[❯](bold ultraviolet)"
+error_symbol = "[❯](bold error)"
+vimcmd_symbol = "[❮](bold ion)"
+
+[directory]
+style = "bold starlight"
+read_only_style = "error"
+truncation_length = 3
+format = "[$path]($style)[$read_only]($read_only_style) "
+
+[git_branch]
+style = "ash"
+symbol = ""
+format = "[$branch]($style) "
+
+[git_status]
+style = "corona"
+conflicted = "*"
+ahead = "⇡"
+behind = "⇣"
+diverged = "⇕"
+untracked = "*"
+stashed = ""
+modified = "*"
+staged = "*"
+renamed = "*"
+deleted = "*"
+format = "([$all_status]($style) )"
+
+[cmd_duration]
+style = "ash"
+min_time = 2000
+format = "[$duration]($style)"`
+
+	case "capsule":
+		body = `format = """
+[](dusk)$directory[](dusk) $git_branch$git_status$golang$nodejs$python$rust
+$character"""
+right_format = """$cmd_duration"""
+
+[character]
+success_symbol = "[❯](bold plasma)"
+error_symbol = "[❯](bold error)"
+vimcmd_symbol = "[❮](bold ion)"
+
+[directory]
+style = "bold starlight bg:dusk"
+read_only_style = "error bg:dusk"
+truncation_length = 2
+format = "[󰉋 $path]($style)[$read_only]($read_only_style)"
+
+[git_branch]
+style = "bold ultraviolet bg:penumbra"
+symbol = " "
+format = "[](penumbra)[$symbol$branch]($style)[](penumbra) "
+
+[git_status]
+style = "corona bg:penumbra"
+format = "([](penumbra)[$all_status$ahead_behind]($style)[](penumbra) )"
+
+[golang]
+style = "ion bg:penumbra"
+format = "[](penumbra)[$symbol($version)]($style)[](penumbra) "
+
+[nodejs]
+style = "ok bg:penumbra"
+format = "[](penumbra)[$symbol($version)]($style)[](penumbra) "
+
+[python]
+style = "corona bg:penumbra"
+format = "[](penumbra)[$symbol($version)]($style)[](penumbra) "
+
+[rust]
+style = "error bg:penumbra"
+format = "[](penumbra)[$symbol($version)]($style)[](penumbra) "
+
+[cmd_duration]
+style = "ash bg:penumbra"
+min_time = 2000
+format = "[](penumbra)[󱎫 $duration]($style)[](penumbra)"`
+
+	case "orbit":
+		body = `format = """${env_var.UMBRA_MODE}$directory$git_branch$git_status$golang$nodejs$python$rust$character"""
+right_format = """$cmd_duration"""
+
+[env_var.UMBRA_MODE]
+variable = "UMBRA_MODE"
+default = ""
+style = "bold corona"
+format = "[[\\[$env_value\\]]]($style) "
+
+[character]
+success_symbol = "[❯](bold plasma)"
+error_symbol = "[✗](bold error)"
+vimcmd_symbol = "[❮](bold ion)"
+
+[directory]
+style = "bold starlight"
+read_only_style = "error"
+truncation_length = 2
+format = "[$path]($style)[$read_only]($read_only_style) "
+
+[git_branch]
+style = "ultraviolet"
+format = "[· $symbol$branch]($style) "
+
+[git_status]
+style = "corona"
+format = "([$all_status$ahead_behind]($style) )"
+
+[golang]
+style = "ion"
+format = "[· $symbol($version)]($style) "
+
+[nodejs]
+style = "ok"
+format = "[· $symbol($version)]($style) "
+
+[python]
+style = "corona"
+format = "[· $symbol($version)]($style) "
+
+[rust]
+style = "error"
+format = "[· $symbol($version)]($style) "
+
+[cmd_duration]
+style = "ash"
+min_time = 2000
+format = "[$duration]($style)"`
+
+	default: // eclipse (heavy 2-line cockpit)
+		styleKey = "eclipse"
+		body = `format = """
+[┏━ ](bold ultraviolet)$username$hostname$directory$git_branch$git_status$golang$nodejs$python$rust$docker_context$kubernetes
+[┗━ ](bold ultraviolet)$character"""
 right_format = """$cmd_duration"""
 
 [character]
@@ -799,6 +952,10 @@ format = "[$symbol$branch]($style) "
 style = "corona"
 format = "([$all_status$ahead_behind]($style) )"
 
+[golang]
+style = "ion"
+format = "[$symbol($version)]($style) "
+
 [nodejs]
 style = "ok"
 format = "[$symbol($version)]($style) "
@@ -823,11 +980,19 @@ format = '[$symbol$context( \($namespace\))]($style) '
 [cmd_duration]
 style = "ash"
 min_time = 2000
-format = "[$duration]($style)"
+format = "[$duration]($style)"`
+	}
 
-[palettes.umbra]
+	return fmt.Sprintf(`# %s
+# Umbra Starship prompt (style: %s, ADR 0069); colors come from the palettes below.
+"$schema" = 'https://starship.rs/config-schema.json'
+
+palette = %q
+add_newline = true
+command_timeout = 500
+
 %s
-`, tm.Header, strings.Join(palLines, "\n"))
+%s`, tm.Header, styleKey, paletteKey, body, palettes.String())
 }
 
 // RenderGoTokens renders gofmt-aligned Go token tables for umbra-setup / tui.
