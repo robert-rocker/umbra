@@ -86,21 +86,21 @@ func TestProvidersCommandShapes(t *testing.T) {
 			env:      umbra.Environment{OS: umbra.OSLinux},
 			target:   "zsh",
 			bins:     map[string]bool{"apt-get": true},
-			wantCmd:  "sudo apt-get install -y --no-install-recommends zsh",
+			wantCmd:  "sudo -n apt-get install -y --no-install-recommends zsh",
 		},
 		{
 			provider: "pacman",
 			env:      umbra.Environment{OS: umbra.OSLinux},
 			target:   "git",
 			bins:     map[string]bool{"pacman": true},
-			wantCmd:  "sudo pacman -S --needed --noconfirm git",
+			wantCmd:  "sudo -n pacman -S --needed --noconfirm git",
 		},
 		{
 			provider: "dnf",
 			env:      umbra.Environment{OS: umbra.OSLinux},
 			target:   "zsh",
 			bins:     map[string]bool{"dnf": true},
-			wantCmd:  "sudo dnf install -y zsh",
+			wantCmd:  "sudo -n dnf install -y zsh",
 		},
 		{
 			provider: "brew",
@@ -281,7 +281,7 @@ func TestEmptyPackageIndexIsRefreshedFirst(t *testing.T) {
 		t.Errorf("pacman: got %q want %q", got, want)
 	}
 	host(t, 1000, false)
-	if got, want := installCalls(t, "apt", "git"), "sudo apt-get update\nsudo apt-get install -y --no-install-recommends git"; got != want {
+	if got, want := installCalls(t, "apt", "git"), "sudo -n apt-get update\nsudo -n apt-get install -y --no-install-recommends git"; got != want {
 		t.Errorf("apt as a user: got %q want %q", got, want)
 	}
 }

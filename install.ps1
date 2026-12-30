@@ -660,6 +660,80 @@ function Invoke-UmbraWindowsInstaller {
         }
     }
 
+    # Cuts a line to $MaxW columns, its colors kept: "..." marks a cut when there is room for it.
+    function Limit-Line([string]$S, [int]$MaxW) {
+        if ((Get-PlainLen $S) -le $MaxW) { return $S }
+        $tail = if ($MaxW -ge 12) { "..." } else { "" }
+        $left = [Math]::Max(0, $MaxW - $tail.Length)
+        $sb = [System.Text.StringBuilder]::new()
+        foreach ($m in [regex]::Matches($S, "$ESC\[[0-9;?]*[A-Za-z]|[^$ESC]+")) {
+            if ($m.Value[0] -eq $ESC) { [void]$sb.Append($m.Value); continue }
+            $n = [Math]::Min($left, $m.Length)
+            [void]$sb.Append($m.Value.Substring(0, $n))
+            $left -= $n
+            if ($left -le 0) { break }
+        }
+        return $sb.ToString() + $tail
+    }
+
+    # Wraps a line at spaces to $MaxW columns. The next rows keep its colors and hang under its
+    # text: past the indent, a marker, a radio button and a "label   " column.
+    function Split-Line([string]$S, [int]$MaxW) {
+        if ((Get-PlainLen $S) -le $MaxW) { return ,@($S) }
+        $plain = [regex]::Replace($S, "$ESC\[[0-9;?]*[A-Za-z]", "")
+        $hang = [regex]::Match($plain, '^\s*(?:[^\sA-Za-z0-9(]\s+)?(?:\(.\)\s+)?(?:[A-Za-z]+(?: [a-z]+)?\s{2,})?').Length
+        if ($hang -gt ($MaxW / 2)) { $hang = [Math]::Min(2, $plain.Length - $plain.TrimStart().Length) }
+        $rows = [System.Collections.Generic.List[string]]::new()
+        $cur = [System.Text.StringBuilder]::new()
+        $curW = 0; $sgr = ""; $fresh = $true
+        foreach ($m in [regex]::Matches($S, "$ESC\[[0-9;?]*[A-Za-z]|\s+|[^\s$ESC]+")) {
+            $v = $m.Value
+            if ($v[0] -eq $ESC) {
+                if ($v -eq "$ESC[0m") { $sgr = $v } else { $sgr += $v }
+                [void]$cur.Append($v)
+                continue
+            }
+            if (-not $v.Trim() -and -not $fresh -and $curW -le $hang -and $rows.Count -gt 0) { continue }
+            while ($v) {
+                if (($curW + $v.Length) -le $MaxW) {
+                    [void]$cur.Append($v); $curW += $v.Length; $fresh = $false; $v = ""
+                    continue
+                }
+                if ($v.Trim() -and $curW -le $hang) { # a word wider than the row
+                    $n = [Math]::Max(1, $MaxW - $curW)
+                    [void]$cur.Append($v.Substring(0, $n)); $v = $v.Substring($n)
+                } elseif (-not $v.Trim()) { $v = "" }
+                $rows.Add($cur.ToString())
+                $cur = [System.Text.StringBuilder]::new((" " * $hang) + $sgr)
+                $curW = $hang
+            }
+        }
+        if ($curW -gt $hang) { $rows.Add($cur.ToString()) }
+        return ,$rows.ToArray()
+    }
+
+    # Fits a panel's lines into $InnerW x $InnerH: long ones wrap; when they are too many the blank
+    # ones go, then the rows far from the chosen one (its arrow marks it, or the pressed button).
+    function Fit-PanelLines([string[]]$Lines, [int]$InnerW, [int]$InnerH) {
+        $rows = [System.Collections.Generic.List[string]]::new()
+        foreach ($l in $Lines) {
+            foreach ($part in (([string]$l) -replace "`r", "" -replace "`t", "    ") -split "`n") {
+                foreach ($r in (Split-Line $part $InnerW)) { $rows.Add($r) }
+            }
+        }
+        while ($rows.Count -gt $InnerH) { # from the end: the top keeps its air longest
+            $b = $rows.Count - 1
+            while ($b -ge 0 -and [regex]::Replace($rows[$b], "$ESC\[[0-9;?]*[A-Za-z]", "").Trim()) { $b-- }
+            if ($b -lt 0) { break }
+            $rows.RemoveAt($b)
+        }
+        if ($rows.Count -le $InnerH) { return ,$rows.ToArray() }
+        $at = 0
+        for ($i = 0; $i -lt $rows.Count; $i++) { if ($rows[$i].Contains("$G_ARR ")) { $at = $i } }
+        $lo = [Math]::Max(0, [Math]::Min($rows.Count - $InnerH, $at + 3 - $InnerH))
+        return ,$rows.GetRange($lo, $InnerH).ToArray()
+    }
+
     # Renders a canonical panel: kind = "main" (heavy Corona), "side" (light counter-flowing Tide), "error" (heavy red).
     function Build-Panel([hashtable]$Pal, [string]$Title, [string[]]$Lines, [int]$W, [int]$H, [string]$Kind, [int]$Frame) {
         if ($W -lt 12) { $W = 12 }
@@ -717,14 +791,12 @@ function Invoke-UmbraWindowsInstaller {
         $rows.Add($top.ToString())
 
         # Body rows
+        $body = Fit-PanelLines $Lines $innerW $innerH
         for ($r = 0; $r -lt $innerH; $r++) {
-            $content = if ($r -lt $Lines.Count) { $Lines[$r] } else { "" }
+            $content = if ($r -lt $body.Count) { $body[$r] } else { "" }
+            # A reset inside the text must not drop the panel's background for the rest of the row.
+            if (-not $NoColor) { $content = $content.Replace("$ESC[0m", "$ESC[0m$surf") }
             $vis = Get-PlainLen $content
-            if ($vis -gt $innerW) {
-                $plain = [regex]::Replace($content, "$ESC\[[0-9;?]*[A-Za-z]", "")
-                $content = "$surf" + $(if (-not $NoColor) { "$ESC[38;2;$($Pal.FgRGB)m" } else { "" }) + $plain.Substring(0, $innerW)
-                $vis = $innerW
-            }
             $pad = if ($vis -lt $innerW) { "$surf" + (" " * ($innerW - $vis)) } else { "" }
             $rIdx = $W + $r
             $lIdx = (2 * ($W + $H - 2)) - 1 - $r
@@ -772,32 +844,37 @@ function Invoke-UmbraWindowsInstaller {
         # Single unified header content line: Wordmark (left) + Rail (centered) + Context/Step/Version (right)
         $hL = "  $acc2$G_WM1$G_WM2$rst$surf $fgB" + "UMBRA$acc2//$fgB" + "SETUP$rst$surf"
         $steps = if ($RailSteps) { $RailSteps } else { @("WSL", "Distro", "Theme", "Terminal", "Review") }
-        $rail = [System.Text.StringBuilder]::new()
-        [void]$rail.Append("$fgB" + "WINDOWS$rst$surf ")
+        $linux = if ($ShowLinuxGroup) { "  $mut" + "LINUX $G_NEXT$rst$surf" } else { "" }
+        $full = "$fgB" + "WINDOWS$rst$surf"
         for ($i = 0; $i -lt $steps.Count; $i++) {
-            if ($i -lt $StepIdx) { [void]$rail.Append("$acc$G_DONE$rst$surf ") }
-            elseif ($i -eq $StepIdx) { [void]$rail.Append("$acc$G_CUR$rst$surf $fgB$($steps[$i])$rst$surf ") }
-            else { [void]$rail.Append("$mut$G_NEXT$rst$surf ") }
+            if ($i -lt $StepIdx) { $full += " $acc$G_DONE$rst$surf" }
+            elseif ($i -eq $StepIdx) { $full += " $acc$G_CUR$rst$surf $fgB$($steps[$i])$rst$surf" }
+            else { $full += " $mut$G_NEXT$rst$surf" }
         }
-        if ($ShowLinuxGroup) { [void]$rail.Append(" $mut" + "LINUX $G_NEXT$rst$surf") }
-        $rMid = $rail.ToString().TrimEnd()
+        $short = "$fgB" + "WINDOWS$rst$surf"
+        if ($StepIdx -lt $steps.Count) { $short += " $acc$G_CUR$rst$surf $fgB$($steps[$StepIdx])$rst$surf" }
+        $right = {
+            param([string[]]$Parts)
+            "$mut" + (@($Parts | Where-Object { $_ }) -join " $G_DOT ") + "  $rst$surf"
+        }
+        $wide = if ($W -ge 100) { & $right @($Context, $StepLabel, $VersionTag) } elseif ($W -ge 92) { & $right @($StepLabel, $VersionTag) } else { & $right @($StepLabel) }
 
-        $rParts = @()
-        if ($W -ge 100) { $rParts += $Context }
-        if ($StepLabel) { $rParts += $StepLabel }
-        if ($W -ge 92) { $rParts += $VersionTag }
-        $hR = "$mut" + ($rParts -join " $G_DOT ") + "  $rst$surf"
-
-        $lw = Get-PlainLen $hL; $mw = Get-PlainLen $rMid; $rw = Get-PlainLen $hR
-        if (($lw + $mw + $rw + 4) -le $W) {
-            $avail = $W - $lw - $rw
-            $padL = [Math]::Max(2, [Math]::Floor(($avail - $mw) / 2))
-            $padR = [Math]::Max(2, $avail - $mw - $padL)
-            $hdrLine = "$surf$hL" + (" " * $padL) + "$rMid" + (" " * $padR) + "$hR$rst"
-        } else {
-            $shortR = "$mut$StepLabel  $rst$surf"
-            $gap = [Math]::Max(1, $W - $lw - (Get-PlainLen $shortR))
-            $hdrLine = "$surf$hL" + (" " * $gap) + "$shortR$rst"
+        # The first pair that leaves two columns on each side of the rail; the wordmark and the step
+        # count always stay.
+        $lw = Get-PlainLen $hL
+        $hdrLine = ""
+        foreach ($rMid in @("$full$linux", $full, $short)) {
+            foreach ($hR in @($wide, (& $right @($StepLabel)))) {
+                $mw = Get-PlainLen $rMid; $rw = Get-PlainLen $hR
+                if ($hdrLine -or ($lw + $mw + $rw + 4) -gt $W) { continue }
+                $avail = $W - $lw - $rw
+                $padL = [int][Math]::Max(2, [Math]::Floor(($avail - $mw) / 2))
+                $hdrLine = "$surf$hL" + (" " * $padL) + "$rMid" + (" " * ($avail - $mw - $padL)) + "$hR$rst"
+            }
+        }
+        if (-not $hdrLine) {
+            $hR = Limit-Line (& $right @($StepLabel)) ([Math]::Max(0, $W - $lw - 1))
+            $hdrLine = "$surf$hL" + (" " * [Math]::Max(0, $W - $lw - (Get-PlainLen $hR))) + "$hR$rst"
         }
 
         if ($Lay.TallHeader) {
@@ -824,11 +901,15 @@ function Invoke-UmbraWindowsInstaller {
         if ($Banner) {
             $chip = Format-Chip $Pal $Banner["Level"]
             $chipW = Get-PlainLen $chip
-            $slot1 = "  $chip$bg $fg$($Banner['Line1'])"
+            $room = [Math]::Max(1, $W - 3 - $chipW - 2)
+            $line1 = [string[]](Split-Line ([string]$Banner['Line1']) $room)
+            $slot1 = "  $chip$bg $fg$($line1[0])"
             $line2 = if ($Banner.ContainsKey("Line2")) { $Banner["Line2"] } else { "" }
             $line2Info = if ($Banner.ContainsKey("Line2Info")) { $Banner["Line2Info"] } else { "" }
             if ($line2 -or $line2Info) {
-                $slot2 = (" " * (3 + $chipW)) + "$mut$line2$inf$line2Info"
+                $slot2 = (" " * (3 + $chipW)) + (Limit-Line "$mut$line2$inf$line2Info" $room)
+            } elseif ($line1.Count -gt 1) {
+                $slot2 = (" " * (3 + $chipW)) + $fg + (Limit-Line ($line1[1..($line1.Count - 1)] -join " ") $room)
             }
         }
         $s1Pad = " " * [Math]::Max(0, $W - (Get-PlainLen $slot1))
@@ -837,15 +918,20 @@ function Invoke-UmbraWindowsInstaller {
         [void]$sb.Append("$ESC[$($H - 1);1H$bg$slot2$s2Pad$rst")
 
         # Row H: Footer on surface
-        $ft = [System.Text.StringBuilder]::new()
-        [void]$ft.Append(" ")
-        for ($i = 0; $i -lt $FooterKeys.Count; $i++) {
-            if ($i -gt 0) { [void]$ft.Append("  ") }
-            [void]$ft.Append("$acc$($FooterKeys[$i][0])$rst$surf $mut$($FooterKeys[$i][1])$rst$surf")
-        }
-        $ftL = $ft.ToString()
+        # A row too long would wrap and scroll the whole frame: the keys before the last (the way
+        # out) go first, then the text on the right.
+        $keys = [System.Collections.Generic.List[object]]::new()
+        foreach ($fk in $FooterKeys) { $keys.Add($fk) }
         $ftR = if ($FooterRight) { "$mut$FooterRight $rst$surf" } else { "" }
-        $fGap = [Math]::Max(1, $W - (Get-PlainLen $ftL) - (Get-PlainLen $ftR))
+        while ($true) {
+            $ftL = " " + ((@(foreach ($fk in $keys) { "$acc$($fk[0])$rst$surf $mut$($fk[1])$rst$surf" })) -join "  ")
+            $over = (Get-PlainLen $ftL) + 1 + (Get-PlainLen $ftR) - $W
+            if ($over -le 0) { break }
+            if ($keys.Count -gt 3) { $keys.RemoveAt($keys.Count - 2) }
+            elseif ($ftR) { $ftR = "" }
+            else { $ftL = Limit-Line $ftL ($W - 1); break }
+        }
+        $fGap = [Math]::Max(0, $W - (Get-PlainLen $ftL) - (Get-PlainLen $ftR))
         [void]$sb.Append("$ESC[$H;1H$surf$ftL" + (" " * $fGap) + "$ftR$rst")
         return $sb.ToString()
     }
@@ -945,7 +1031,9 @@ function Invoke-UmbraWindowsInstaller {
     function Build-PromptPreviewSide([hashtable]$Pal, [string]$StyleId, [string]$ThemeKey, [int]$InnerH, [hashtable]$Ansi) {
         $chOk = if ($StyleId -eq "eclipse") { [string][char]0x279C } else { [string][char]0x276F }
         $chErr = if ($StyleId -eq "zen") { [string][char]0x276F } else { [string][char]0x2717 }
-        $plL = [string][char]0xE0B6; $plR = [string][char]0xE0B4
+        # Half circles stand in for the Nerd Font pill caps: this runs before the font is installed, and
+        # those have no agreed width.
+        $plL = [string][char]0x25D6; $plR = [string][char]0x25D7; $aUp = [string][char]0x21E1
         $pill = if ($NoColor) { "" } else { "$ESC[1;38;2;$($Pal.FgRGB);48;2;$($Pal.BrdRGB)m" }
         $pillE = if ($NoColor) { "" } else { "$ESC[38;2;$($Pal.BrdRGB);48;2;$($Pal.SurfRGB)m" }
         $uv = $Ansi.Acc; $pl = if ($NoColor) { "" } else { "$ESC[1;38;2;$($Pal.Acc2RGB)m" }
@@ -957,7 +1045,7 @@ function Invoke-UmbraWindowsInstaller {
             $sym = if ($Failed) { "$er$chErr" } else { "$pl$chOk" }
             switch ($StyleId) {
                 "zen" {
-                    $l1 = "  $fgB~/dev/umbra$mu main" + $(if ($Dirty) { "$wr *" } else { "" }) + $rs
+                    $l1 = "  $fgB~/dev/umbra$mu main" + $(if ($Dirty) { "$in *$aUp$wr 2s" } else { "" }) + $rs
                     $l2 = "  " + $(if ($Failed) { "$er$chErr" } else { "$uv$chOk" }) + "$rs $mu$Cmd$rs"
                     return @($l1, $l2)
                 }
@@ -1006,7 +1094,7 @@ function Invoke-UmbraWindowsInstaller {
         $themeIdx = [Math]::Max(0, [array]::IndexOf($themes, $InitialTheme))
         $prompts = @(
             @{ Id = "eclipse"; Label = "eclipse";             Desc = "2-line heavy cockpit frame, runtimes and right duration" }
-            @{ Id = "zen";     Label = "zen";                 Desc = "minimal frameless prompt: path, branch and symbol" }
+            @{ Id = "zen";     Label = "zen";                 Desc = "minimal, like Pure: path, git and duration, then the symbol" }
             @{ Id = "capsule"; Label = "capsule (Nerd Font)"; Desc = "rounded powerline pills on penumbra and dusk" }
             @{ Id = "orbit";   Label = "orbit";               Desc = "compact single-line prompt with [mode] badge" }
         )
@@ -1633,12 +1721,14 @@ function Invoke-UmbraWindowsInstaller {
             "      $acc$G_DN$rst$surf"
             "  $inf$DistroName$rst$surf"
             ""
-            "  $ok$G_OK $mut" + "distro, theme, terminal$rst$surf"
-            "  $ok$G_OK $mut" + "colour profile$rst$surf"
+            "  $ok$G_OK $mut" + "distro, theme, prompt$rst$surf"
+            "  $ok$G_OK $mut" + "terminal, colours$rst$surf"
             "  $mut$G_SKIP passwords and tokens: never carried$rst$surf"
         )
         $frameStr = Build-ChromeFrame $pal $lay ("PowerShell 7 -> " + $DistroName) "handoff" 5 5 "HANDOFF" $lLines "main" "CARRIED OVER" $rLines $null @(@("ctrl+c","stop after this step")) "about a minute" 0
-        [Console]::Write("$ESC[2J$ESC[H$frameStr$ESC[H")
+        # The cursor waits on the last row: a status line replaces the footer there, and anything longer
+        # scrolls the frame up instead of writing over it.
+        [Console]::Write("$ESC[2J$ESC[H$frameStr$ESC[$H;1H")
     }
 
     function Test-UmbraUserName([string]$Name) {
@@ -1931,13 +2021,24 @@ function Invoke-UmbraWindowsInstaller {
         $bootstrap = Join-Path $repoDir "config\powershell\bootstrap.ps1"
         if ($DryRunMode) {
             $tInfo = if ($SelectedTools -and $SelectedTools.Count -gt 0) { " tools=$($SelectedTools -join ',')" } else { "" }
-            Write-Host "  [dry-run] would run: pwsh -NoProfile -File `"$bootstrap`" -Theme $ThemeKey -Prompt $PromptKey$tInfo"
+            Write-Host "  [dry-run] would run: pwsh -NoProfile -ExecutionPolicy Bypass -File `"$bootstrap`" -Theme $ThemeKey -Prompt $PromptKey$tInfo"
             return
         }
         if (-not $pwshCmd) {
             throw "umbra: pwsh.exe was not found after installation; open a new terminal and re-run."
         }
-        $bootArgs = @("-NoProfile", "-File", $bootstrap, "-Theme", $ThemeKey, "-Prompt", $PromptKey)
+        # A Group Policy wins over -ExecutionPolicy: say so here instead of letting the bootstrap die
+        # with a stack trace. Reading the policy runs no script, so no policy stops it.
+        $gpo = @(& $pwshCmd.Source -NoLogo -NoProfile -NonInteractive -Command "'MachinePolicy','UserPolicy' | ForEach-Object { [string](Get-ExecutionPolicy -Scope `$_) }") |
+            Where-Object { $_ -and $_ -ne "Undefined" } | Select-Object -First 1
+        if ($gpo -eq "Restricted" -or $gpo -eq "AllSigned") {
+            Write-RunLog "powershell" "fail" "Group Policy sets the execution policy to $gpo"
+            Write-Host "`n  Your organization's Group Policy ($gpo) stops unsigned scripts, so PowerShell 7 can't load Umbra." -ForegroundColor Yellow
+            Write-Host "  Nothing was changed. Ask your IT team to allow RemoteSigned for PowerShell 7, or run" -ForegroundColor Yellow
+            Write-Host "  this installer again and choose a Linux distro: WSL is not affected." -ForegroundColor Yellow
+            return
+        }
+        $bootArgs = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $bootstrap, "-Theme", $ThemeKey, "-Prompt", $PromptKey)
         if ($NoTerminalMode) { $bootArgs += "-SkipTerminalPatch" }
         if ($SelectedTools -and $SelectedTools.Count -gt 0) {
             $bootArgs += "-Tools"
@@ -2014,13 +2115,26 @@ function Invoke-UmbraWindowsInstaller {
             $envPrefix += "UMBRA_RELEASE_URL='$wslRel' "
         }
 
-        $prep = ""
-        if ($Family -eq "arch") {
-            $prep = "if ! command -v curl >/dev/null 2>&1 || ! command -v sudo >/dev/null 2>&1 || ! command -v awk >/dev/null 2>&1 || ! command -v tar >/dev/null 2>&1; then pacman-key --init && pacman-key --populate archlinux && pacman -Sy --noconfirm --needed curl gawk tar gzip bash ca-certificates sudo; fi; "
-        } elseif ($Family -eq "fedora") {
-            $prep = "if ! command -v curl >/dev/null 2>&1 || ! command -v sudo >/dev/null 2>&1 || ! command -v awk >/dev/null 2>&1 || ! command -v tar >/dev/null 2>&1 || ! command -v gzip >/dev/null 2>&1; then dnf install -y curl gawk tar gzip bash ca-certificates sudo; fi; "
-        }
-        $handoff = "set -e; ${prep}curl -fsSL '$installShUrl' -o /tmp/umbra-install.sh; trap 'rm -f /tmp/umbra-install.sh' EXIT; ${envPrefix}bash /tmp/umbra-install.sh setup --theme '$ThemeKey' --prompt '$PromptKey'"
+        # The same text as bootstrapSh in cmd/umbra/setup_windows_flow.go, which explains it. It must
+        # hold no double quote: Windows PowerShell 5.1 drops them on the way to wsl.exe (ADR 0042).
+        $BootstrapSh = @'
+set -e;
+log=$(mktemp /tmp/umbra-bootstrap.XXXXXX); f=$(mktemp /tmp/umbra-install.XXXXXX);
+trap 'rm -f $f' EXIT;
+say() { if [ -t 1 ]; then printf '\r\033[K  '; printf '%s ' $*; fi; };
+fail() { rc=$?; if [ -t 1 ]; then printf '\r\033[K'; fi;
+printf '%s\n' 'umbra: this distro could not be prepared. The end of the log:' >&2; tail -n 20 $log >&2;
+printf 'The whole log is %s, in the distro.\n' $log >&2; exit $rc; };
+quiet() { $* </dev/null >>$log 2>&1 || fail; };
+lacks() { for c in curl sudo awk tar gzip bash; do command -v $c >/dev/null 2>&1 || return 0; done; return 1; };
+pkgs='curl gawk tar gzip bash ca-certificates sudo';
+if lacks; then say Installing what setup needs ...;
+if command -v pacman >/dev/null 2>&1; then quiet pacman-key --init; quiet pacman-key --populate archlinux; quiet pacman -Sy --noconfirm --needed $pkgs;
+elif command -v dnf >/dev/null 2>&1; then quiet dnf install -y $pkgs;
+elif command -v apt-get >/dev/null 2>&1; then export DEBIAN_FRONTEND=noninteractive; quiet apt-get update; quiet apt-get install -y $pkgs; unset DEBIAN_FRONTEND; fi; fi;
+say Fetching the Umbra installer ...;
+'@
+        $handoff = ($BootstrapSh -replace '\r?\n', ' ') + " quiet curl -fsSL $installShUrl -o `$f; rm -f `$log; ${envPrefix}bash `$f setup --theme '$ThemeKey' --prompt '$PromptKey'"
 
         if ($DryRunMode) {
             Write-Host "  [dry-run] would launch Linux Corona TUI inside WSL '$distroName':"

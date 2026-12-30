@@ -187,7 +187,7 @@ func selectionEnv(manifestDir string, p umbra.Profile) (map[string]string, error
 		}
 	}
 	agents := "0"
-	if m.Agents.Orchestrator {
+	if m.Agents.Orchestrator && !m.Agents.Later {
 		agents = "1"
 	}
 	shell := string(m.Shell.Name)

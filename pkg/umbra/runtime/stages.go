@@ -62,6 +62,7 @@ type stageRun struct {
 	// orchestrator is whether the manifest wants the Orchestrator; jiraToken and jiraEmail are the
 	// secrets for its agents stage (never stored, never printed).
 	orchestrator         bool
+	orchestratorLater    bool // its files only: the sync and the secrets are left to the person
 	jiraToken, jiraEmail string
 	// logins are the manifest's logins; login is the caller's hook that runs one (nil: they stay
 	// pending). aiDir, when set, is the AI directory the logins stage's umbra_ai.py is in (a run

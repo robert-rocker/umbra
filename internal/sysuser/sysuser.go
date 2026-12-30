@@ -175,29 +175,34 @@ func wheelActive(path string) bool {
 	return false
 }
 
-// writeSudoers writes a sudoers drop-in, mode 0440. When visudo exists the content is checked
-// in a temporary file outside sudoers.d before anything is placed in the drop-in directory.
+// checkSudoers checks a sudoers file's content with visudo, when it exists, in a temporary file:
+// nothing broken is ever put where sudo reads it.
+func checkSudoers(ctx context.Context, r providers.Runner, path, content string) error {
+	if !r.LookPath("visudo") {
+		return nil
+	}
+	chk, err := os.CreateTemp("", "umbra-sudoers-*")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(chk.Name()) }()
+	_, err = chk.WriteString(content)
+	if err = errors.Join(err, chk.Close()); err != nil {
+		return err
+	}
+	if err := os.Chmod(chk.Name(), 0o440); err != nil {
+		return err
+	}
+	if _, err := r.Run(ctx, "visudo", "-cf", chk.Name()); err != nil {
+		return fmt.Errorf("%s does not pass visudo: %w", filepath.Base(path), err)
+	}
+	return nil
+}
+
+// writeSudoers writes a sudoers drop-in, mode 0440, once checkSudoers accepts it.
 func writeSudoers(ctx context.Context, r providers.Runner, path, content string) error {
-	if r.LookPath("visudo") {
-		chk, err := os.CreateTemp("", "umbra-sudoers-*")
-		if err != nil {
-			return err
-		}
-		chkPath := chk.Name()
-		defer func() { _ = os.Remove(chkPath) }()
-		if _, err := chk.WriteString(content); err != nil {
-			_ = chk.Close()
-			return err
-		}
-		if err := chk.Close(); err != nil {
-			return err
-		}
-		if err := os.Chmod(chkPath, 0o440); err != nil {
-			return err
-		}
-		if _, err := r.Run(ctx, "visudo", "-cf", chkPath); err != nil {
-			return fmt.Errorf("%s does not pass visudo: %w", filepath.Base(path), err)
-		}
+	if err := checkSudoers(ctx, r, path, content); err != nil {
+		return err
 	}
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o750); err != nil {
@@ -310,16 +315,31 @@ func SetWSLDefault(root, name string) error {
 	return writeFile(path, []byte(out), 0o644)
 }
 
-const setupSudoPrefix = "umbra-setup-"
+// setupSudoPrefix names the temporary grant. sudo takes the last rule that matches and reads
+// /etc/sudoers.d in lexical order, so the zz- puts the grant after every other drop-in: an
+// earlier name lost to a later `%sudo ALL=(ALL) ALL`, which asks for the password.
+// oldSetupSudoPrefix is the name it had, for the grants older versions left.
+const (
+	setupSudoPrefix    = "zz-umbra-setup-"
+	oldSetupSudoPrefix = "umbra-setup-"
+)
+
+// setupSudoPaths are the files a setup grant for name can be in.
+func setupSudoPaths(root, name string) []string {
+	return []string{etc(root, "sudoers.d", setupSudoPrefix+name), etc(root, "sudoers.d", oldSetupSudoPrefix+name)}
+}
 
 // GrantSetupSudo lets the user run sudo without a password while the run handed to it lasts:
-// /etc/sudoers.d/umbra-setup-<name>, checked with visudo when it exists. revoke removes it.
+// /etc/sudoers.d/zz-umbra-setup-<name>, checked with visudo when it exists. revoke removes it.
 func GrantSetupSudo(ctx context.Context, r providers.Runner, root, name string) (revoke func() error, err error) {
 	if err := CheckName(name); err != nil {
 		return nil, err
 	}
+	if err := ensureIncludeDir(ctx, r, root); err != nil {
+		return nil, err
+	}
 	path := etc(root, "sudoers.d", setupSudoPrefix+name)
-	if err := writeSudoers(ctx, r, path, name+" ALL=(ALL) NOPASSWD: ALL\n"); err != nil {
+	if err := writeSudoers(ctx, r, path, name+" ALL=(ALL:ALL) NOPASSWD: ALL\n"); err != nil {
 		return nil, err
 	}
 	return func() error {
@@ -330,53 +350,98 @@ func GrantSetupSudo(ctx context.Context, r providers.Runner, root, name string) 
 	}, nil
 }
 
-// RemoveStaleSetupSudo removes every umbra-setup-* grant a run that died left behind.
-func RemoveStaleSetupSudo(root string) error {
-	stale, err := filepath.Glob(etc(root, "sudoers.d", setupSudoPrefix+"*"))
+// CheckSetupSudo runs `sudo -n true` as name: whether the grant is the rule sudo ends up with.
+func CheckSetupSudo(ctx context.Context, r providers.Runner, name string) error {
+	if _, err := r.Run(ctx, "runuser", "-u", name, "--", "sudo", "-n", "true"); err != nil {
+		return fmt.Errorf("sudo still asks %s for a password: look in /etc/sudoers for a rule for %s, or for a group of theirs, below the line that includes /etc/sudoers.d, and move it above that line: %w", name, name, err)
+	}
+	return nil
+}
+
+// ensureIncludeDir makes /etc/sudoers read /etc/sudoers.d, which a trimmed one may not. A system
+// without /etc/sudoers (sudo-rs has its own defaults) is left alone.
+func ensureIncludeDir(ctx context.Context, r providers.Runner, root string) error {
+	path := etc(root, "sudoers")
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
-	for _, f := range stale {
-		if err := os.Remove(f); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("remove the stale setup sudo grant %s: %w", f, err)
+	for l := range strings.Lines(string(raw)) {
+		f := strings.Fields(l)
+		if len(f) >= 2 && (f[0] == "@includedir" || f[0] == "#includedir") && strings.TrimRight(strings.Trim(f[1], `"`), "/") == "/etc/sudoers.d" {
+			return nil
+		}
+	}
+	out := string(raw)
+	if out != "" && !strings.HasSuffix(out, "\n") {
+		out += "\n"
+	}
+	out += "@includedir /etc/sudoers.d\n"
+	if err := checkSudoers(ctx, r, path, out); err != nil {
+		return err
+	}
+	return writeFile(path, []byte(out), 0o440) // atomic: sudo never sees a partial one
+}
+
+// RemoveStaleSetupSudo removes every setup grant a run that died left behind.
+func RemoveStaleSetupSudo(root string) error {
+	for _, prefix := range []string{setupSudoPrefix, oldSetupSudoPrefix} {
+		stale, err := filepath.Glob(etc(root, "sudoers.d", prefix+"*"))
+		if err != nil {
+			return err
+		}
+		for _, f := range stale {
+			if err := os.Remove(f); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return fmt.Errorf("remove the stale setup sudo grant %s: %w", f, err)
+			}
 		}
 	}
 	return nil
 }
 
 // SetupSudoLeft is the path of name's setup grant when one is in place (a root run that was
-// killed before it could revoke it), else "". A grant in a directory name cannot read is not
-// seen.
+// killed before it could revoke it), else "". Two of them, from different versions, are joined
+// with a space. A grant in a directory name cannot read is not seen.
 func SetupSudoLeft(root, name string) string {
 	if CheckName(name) != nil {
 		return ""
 	}
-	p := etc(root, "sudoers.d", setupSudoPrefix+name)
-	if _, err := os.Lstat(p); err != nil {
-		return ""
+	var left []string
+	for _, p := range setupSudoPaths(root, name) {
+		if _, err := os.Lstat(p); err == nil {
+			left = append(left, p)
+		}
 	}
-	return p
+	return strings.Join(left, " ")
 }
 
 // RemoveOwnSetupSudo removes, as name and not as root, the setup grant a killed root run left
-// for name: `sudo -n rm -f -- <path>` works while the grant is in place. left is the grant's
-// path when it is there and could not be removed. When the directory cannot be read (Arch keeps
-// /etc/sudoers.d at 0750) the removal is tried all the same, and a failure means there was no
-// grant to use.
+// for name: `sudo -n rm -f -- <path>` works while the grant is in place. left is what
+// SetupSudoLeft returns when it is there and could not be removed. When the directory cannot be
+// read (Arch keeps /etc/sudoers.d at 0750) the removal is tried all the same, and a failure means
+// there was no grant to use.
 func RemoveOwnSetupSudo(ctx context.Context, r providers.Runner, root, name string) (left string, err error) {
 	if CheckName(name) != nil {
 		return "", nil
 	}
-	p := etc(root, "sudoers.d", setupSudoPrefix+name)
-	_, serr := os.Lstat(p)
-	if serr != nil && !errors.Is(serr, fs.ErrPermission) {
+	var try []string
+	for _, p := range setupSudoPaths(root, name) {
+		if _, err := os.Lstat(p); err == nil || errors.Is(err, fs.ErrPermission) {
+			try = append(try, p)
+		}
+	}
+	if len(try) == 0 {
 		return "", nil
 	}
-	if _, err := r.Run(ctx, "sudo", "-n", "rm", "-f", "--", p); err != nil {
-		if serr != nil {
+	if _, err := r.Run(ctx, "sudo", append([]string{"-n", "rm", "-f", "--"}, try...)...); err != nil {
+		left = SetupSudoLeft(root, name)
+		if left == "" {
 			return "", nil
 		}
-		return p, fmt.Errorf("remove the setup sudo grant %s: %w", p, err)
+		return left, fmt.Errorf("remove the setup sudo grant %s: %w", left, err)
 	}
 	return "", nil
 }

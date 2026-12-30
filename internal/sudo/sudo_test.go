@@ -3,10 +3,13 @@ package sudo
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/robert-rocker/umbra/internal/providers"
 )
 
 type fakeRunner struct {
@@ -72,10 +75,11 @@ func TestStartUsesCachedCredentials(t *testing.T) {
 func TestStartSendsThePasswordOnStdinOnly(t *testing.T) {
 	r := &fakeRunner{failN: true}
 	s := &Session{Runner: r, Tick: func(time.Duration) <-chan time.Time { return nil }}
-	if err := s.Start(context.Background(), "s3cr\n"); err != nil {
+	if err := s.Start(context.Background(), "s3cr"); err != nil {
 		t.Fatal(err)
 	}
 	s.Stop()
+	// sudo -S reads a line: the end of it is always there.
 	if r.stdins[1] != "s3cr\n" {
 		t.Fatalf("stdin = %q", r.stdins[1])
 	}
@@ -124,4 +128,38 @@ func TestKeepAliveRefreshesUntilStop(t *testing.T) {
 		t.Fatalf("refreshes after Stop = %d", n)
 	}
 	s.Stop() // idempotent
+}
+
+// sudo that keeps no credentials (timestamp_timeout=0, sudo-rs, another terminal's): every root
+// command gets the password on stdin, and none is ever left to ask on the terminal.
+func TestRunRootSendsThePasswordWhenNothingIsCached(t *testing.T) {
+	r := &fakeRunner{failN: true}
+	s := &Session{Runner: r, Tick: func(time.Duration) <-chan time.Time { return nil }}
+	if err := s.Start(context.Background(), "s3cr"); err != nil {
+		t.Fatal(err)
+	}
+	r.calls, r.stdins = nil, nil
+	if _, err := providers.RunRoot(s.Commands(), context.Background(), "pacman", "-S", "git"); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"sudo -n true", "sudo -S -p  pacman -S git"}; !slices.Equal(r.calls, want) || r.stdins[1] != "s3cr\n" {
+		t.Fatalf("calls = %q, stdin = %q", r.calls, r.stdins)
+	}
+
+	// Credentials that are cached: the password must not reach the command's stdin.
+	r.failN, r.calls, r.stdins = false, nil, nil
+	if _, err := s.RunRoot(context.Background(), "chsh"); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"sudo -n true", "sudo -n chsh"}; !slices.Equal(r.calls, want) || r.stdins[1] != "" {
+		t.Fatalf("calls = %q, stdin = %q", r.calls, r.stdins)
+	}
+
+	// After Stop the password is gone.
+	s.Stop()
+	r.failN, r.calls, r.stdins = true, nil, nil
+	_, _ = s.RunRoot(context.Background(), "chsh")
+	if want := []string{"sudo -n chsh"}; !slices.Equal(r.calls, want) {
+		t.Fatalf("calls after Stop = %q", r.calls)
+	}
 }

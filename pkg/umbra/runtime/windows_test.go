@@ -23,7 +23,9 @@ type winRunner struct {
 	runOnce   bool
 	// runOnceFail makes registering RunOnce fail.
 	runOnceFail bool
-	calls       []string
+	// policy answers pwsh's Get-ExecutionPolicy -List.
+	policy string
+	calls  []string
 }
 
 const onlineList = "The following is a list of valid distributions that can be installed.\n\n" +
@@ -68,6 +70,11 @@ func (w *winRunner) Run(_ context.Context, name string, args ...string) (string,
 			w.installed = append(w.installed, args[3])
 			return "", nil
 		}
+	case "pwsh":
+		if strings.Contains(strings.Join(args, " "), "Get-ExecutionPolicy") {
+			return w.policy, nil
+		}
+		return "", nil
 	case "powershell.exe":
 		if w.declined {
 			return "The operation was canceled by the user.", errors.New("exit status 1")
@@ -601,5 +608,77 @@ func TestWindowsStateDetectsExistingPowerShell(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("expected powershell target to be marked installed: %+v", st.Distros)
+	}
+}
+
+// The prompt chosen on Windows reaches the bootstrap, which runs without the profile and whatever
+// the default policy is, and stays for the handoff.
+func TestWindowsPowerShellBootstrapArgs(t *testing.T) {
+	r := &winRunner{policy: "MachinePolicy=Undefined\nUserPolicy=Undefined\nCurrentUser=Undefined\nLocalMachine=Restricted\n"}
+	f := newWinEngine(t, r, "")
+	src := t.TempDir()
+	script := filepath.Join(src, "config", "powershell", "bootstrap.ps1")
+	if err := os.MkdirAll(filepath.Dir(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(script, []byte("# stub\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f.eng.opts.SourceDir = src
+	if _, err := f.eng.WindowsSetup(umbra.WindowsManifest{Family: "powershell", Theme: umbra.ThemeVoid, Prompt: umbra.PromptZen, Terminal: true}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if want := "pwsh -NoProfile -ExecutionPolicy Bypass -File " + script + " -Theme void -Prompt zen"; r.count(want) != 1 {
+		t.Fatalf("calls = %v, want %s", r.calls, want)
+	}
+	if cmd, _ := readFragmentPwsh(f.lad); cmd != "pwsh.exe -NoLogo -ExecutionPolicy RemoteSigned" {
+		t.Fatalf("terminal profile = %q", cmd)
+	}
+	if st, err := f.eng.WindowsState(); err != nil || st.Prompt != umbra.PromptZen {
+		t.Fatalf("state = %+v, %v", st, err)
+	}
+	if c := f.eng.powershellDoctorChecks(context.Background()); len(c) != 1 || c[0].Status != umbra.CheckPass {
+		t.Fatalf("doctor = %+v", c)
+	}
+}
+
+// A Group Policy that stops scripts is named before anything is written, and by doctor.
+func TestWindowsPowerShellBlockedByGroupPolicy(t *testing.T) {
+	r := &winRunner{policy: "MachinePolicy=AllSigned\nUserPolicy=Undefined\nCurrentUser=Bypass\nLocalMachine=Bypass\n"}
+	f := newWinEngine(t, r, "")
+	_, err := f.eng.WindowsSetup(umbra.WindowsManifest{Family: "powershell", Theme: umbra.ThemeUmbra, Terminal: true}, nil)
+	if err == nil || !strings.Contains(err.Error(), "Group Policy (MachinePolicy: AllSigned)") || !strings.Contains(err.Error(), "IT team") {
+		t.Fatalf("err = %v", err)
+	}
+	if r.count("pwsh") != 1 {
+		t.Fatalf("calls = %v", r.calls)
+	}
+	c := f.eng.powershellDoctorChecks(context.Background())
+	if len(c) != 1 || c[0].Status != umbra.CheckWarn || !strings.Contains(c[0].Hint, "RemoteSigned") {
+		t.Fatalf("doctor = %+v", c)
+	}
+	// Someone who only uses WSL is not told about a policy that does not matter to them.
+	r.policy = "MachinePolicy=Undefined\nLocalMachine=Restricted\n"
+	if c := f.eng.powershellDoctorChecks(context.Background()); c != nil {
+		t.Fatalf("doctor without Umbra's PowerShell = %+v", c)
+	}
+}
+
+func TestUpdateToolsRemovesDone(t *testing.T) {
+	f := newWinEngine(t, &winRunner{}, "")
+	fish := filepath.Join(f.eng.opts.HomeDir, ".config", "fish")
+	if err := os.MkdirAll(filepath.Join(fish, "conf.d"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for p, body := range map[string]string{"conf.d/done.fish": "# done\n", "fish_plugins": "franciscolourenco/done@1.21.1\n"} {
+		if err := os.WriteFile(filepath.Join(fish, filepath.FromSlash(p)), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := f.eng.UpdateTools(context.Background(), umbra.UpdateOptions{Tools: true, Latest: true}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(fish, "conf.d", "done.fish")); !os.IsNotExist(err) {
+		t.Fatalf("done.fish is still there: %v", err)
 	}
 }

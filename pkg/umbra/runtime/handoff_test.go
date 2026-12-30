@@ -16,7 +16,7 @@ import (
 )
 
 func (s rootSetup) dropIn() string {
-	return filepath.Join(s.root, "etc", "sudoers.d", "umbra-setup-robert")
+	return filepath.Join(s.root, "etc", "sudoers.d", "zz-umbra-setup-robert")
 }
 
 func (s rootSetup) account() sysuser.Account {
@@ -120,6 +120,10 @@ func TestHandoffMergesTheChildsReport(t *testing.T) {
 			t.Errorf("call %d ran as root: %q", j, c)
 		}
 	}
+	i = slices.IndexFunc(r.calls, func(c string) bool { return strings.Contains(c, "--handoff-child") })
+	if n := slices.Index(r.calls, "runuser -u robert -- sudo -n true"); n < 0 || n > i {
+		t.Fatalf("the grant was not tried before the child: %v", r.calls)
+	}
 	h := s.home
 	wantArgv := "runuser -u robert -- env -i HOME=" + h + " USER=robert LOGNAME=robert PATH=" + h + "/.local/bin:" + h + "/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin " +
 		h + "/.local/bin/umbra setup --manifest " + filepath.Join(h, ".config", "umbra", "manifest.json") +
@@ -210,6 +214,21 @@ func TestHandoffRevokesSudoWhenTheChildFails(t *testing.T) {
 	_, err := s.eng.handoff(context.Background(), s.in(), nil)
 	if err == nil || !strings.Contains(err.Error(), "mise: network unreachable") {
 		t.Fatalf("err = %v, want the child's last line", err)
+	}
+	if _, err := os.Stat(s.dropIn()); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("drop-in left: %v", err)
+	}
+}
+
+func TestHandoffChecksTheGrantBeforeTheChild(t *testing.T) {
+	r := &rootRunner{child: childOutput(t, umbra.StageBase), noGrant: true}
+	s := newRootSetup(t, r, nil)
+	_, err := s.eng.handoff(context.Background(), s.in(), nil)
+	if err == nil || !strings.Contains(err.Error(), "sudo still asks robert") {
+		t.Fatalf("err = %v, want the sudo rule to look for", err)
+	}
+	if slices.ContainsFunc(r.calls, func(c string) bool { return strings.Contains(c, "--handoff-child") }) {
+		t.Fatalf("the child ran without a working sudo: %v", r.calls)
 	}
 	if _, err := os.Stat(s.dropIn()); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("drop-in left: %v", err)

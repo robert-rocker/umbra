@@ -9,6 +9,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/robert-rocker/umbra/pkg/umbra"
 	"github.com/robert-rocker/umbra/tui/internal/palette"
 )
@@ -189,13 +190,13 @@ func (m Model) viewDistroName(b *strings.Builder, st palette.Styles) {
 	}
 	boxW := min(40, max(24, m.activeLayout().L.CW))
 	for _, line := range st.InputBox(m.distroCustomName, boxW, borderRole, true) {
-		b.WriteString(line + "\n")
+		b.WriteString(markFocus + line + "\n")
 	}
 
 	if m.msg != "" {
-		b.WriteString(st.StatusGlyph(palette.StatusError) + st.SurfaceBg.Render(" ") + st.Error.Render(m.msg) + "\n")
+		b.WriteString(markFocus + st.StatusGlyph(palette.StatusError) + st.SurfaceBg.Render(" ") + st.Error.Render(m.msg) + "\n")
 	} else if taken {
-		b.WriteString(st.StatusGlyph(palette.StatusError) + st.SurfaceBg.Render(" ") +
+		b.WriteString(markFocus + st.StatusGlyph(palette.StatusError) + st.SurfaceBg.Render(" ") +
 			st.Error.Render(fmt.Sprintf(m.tr.DistroNameTaken, strings.TrimSpace(m.distroCustomName))) + "\n")
 	} else {
 		b.WriteString("\n")
@@ -290,9 +291,13 @@ func (m Model) writeRadioOption(b *strings.Builder, st palette.Styles, selected 
 		labelStyle = st.Title
 		markStyle = st.Selected
 	}
-	b.WriteString(st.Selected.Render(prefix) + markStyle.Render(mark) + st.SurfaceBg.Render(" ") + labelStyle.Render(label) + "\n")
+	focus := ""
+	if selected {
+		focus = markFocus
+	}
+	b.WriteString(focus + st.Selected.Render(prefix) + markStyle.Render(mark) + st.SurfaceBg.Render(" ") + labelStyle.Render(label) + "\n")
 	if desc != "" {
-		b.WriteString(st.SurfaceBg.Render("      ") + st.Muted.Render(desc) + "\n")
+		b.WriteString(focus + st.SurfaceBg.Render("      ") + st.Muted.Render(desc) + "\n")
 	}
 }
 
@@ -482,6 +487,7 @@ func (m Model) viewToolsTree(b *strings.Builder, st palette.Styles) {
 		lead := "  "
 		if focused {
 			lead = "› "
+			b.WriteString(markFocus)
 		}
 		if r.IsCategory {
 			caret := "▸"
@@ -631,12 +637,19 @@ func (m Model) nextTimeCommand() string {
 		if man.Theme != "" {
 			parts = append(parts, "-Theme", string(man.Theme))
 		}
+		if man.Prompt != "" {
+			parts = append(parts, "-Prompt", string(man.Prompt))
+		}
 		if !man.Terminal {
 			parts = append(parts, "-NoTerminal")
 		}
 		return strings.Join(parts, " ")
 	}
-	return fmt.Sprintf("umbra setup --mode %s --theme %s", m.mode(), themeOptions[m.themeIdx])
+	cmd := fmt.Sprintf("umbra setup --mode %s --theme %s", m.mode(), themeOptions[m.themeIdx])
+	if m.man.Prompt != "" {
+		cmd += " --prompt " + string(m.man.Prompt)
+	}
+	return cmd
 }
 
 func (m Model) renderReviewSide(st palette.Styles, innerW, innerH int, compact bool) []string {
@@ -789,8 +802,8 @@ func (m Model) renderHandoffSide(st palette.Styles, innerW int) []string {
 	}
 	lines = append(lines,
 		"",
-		pad+st.StatusGlyph(palette.StatusOK)+st.SurfaceBg.Render(" ")+st.Normal.Render("distro, theme, terminal"),
-		pad+st.StatusGlyph(palette.StatusOK)+st.SurfaceBg.Render(" ")+st.Normal.Render("colour profile"),
+		pad+st.StatusGlyph(palette.StatusOK)+st.SurfaceBg.Render(" ")+st.Normal.Render("distro, theme, prompt"),
+		pad+st.StatusGlyph(palette.StatusOK)+st.SurfaceBg.Render(" ")+st.Normal.Render("terminal, colours"),
 		pad+st.StatusGlyph(palette.StatusSkip)+st.SurfaceBg.Render(" ")+st.Muted.Render(clip(m.tr.HandoffSecrets, max(20, innerW-6))),
 	)
 	return lines
@@ -807,7 +820,8 @@ func (m Model) WriteCurtain(w io.Writer) {
 		return
 	}
 	lay := m.activeLayout()
-	// Clear main buffer with theme bg and paint a single centered handoff frame.
+	// Clear the main buffer to the theme's bg. The cursor goes home onto an empty screen: what
+	// the distro prints next has no frame to land on.
 	fmt.Fprintf(w, "\x1b[2J\x1b[H")
 	line := st.Canvas.Render(strings.Repeat(" ", lay.Width))
 	for i := 0; i < lay.Height; i++ {
@@ -828,9 +842,10 @@ func (m Model) renderFromWindowsSide(st palette.Styles, innerW int) []string {
 		"",
 		pad + st.StatusGlyph(palette.StatusOK) + st.SurfaceBg.Render(" ") + st.Muted.Render("distro     ") + st.Normal.Render(distro),
 		pad + st.StatusGlyph(palette.StatusOK) + st.SurfaceBg.Render(" ") + st.Muted.Render("theme      ") + st.Normal.Render(string(themeOptions[m.themeIdx])),
+		pad + st.StatusGlyph(palette.StatusOK) + st.SurfaceBg.Render(" ") + st.Muted.Render("prompt     ") + st.Normal.Render(orDash(string(m.askedPrompt))),
 		pad + st.StatusGlyph(palette.StatusOK) + st.SurfaceBg.Render(" ") + st.Muted.Render("terminal   ") + st.Normal.Render("Umbra profile"),
 		"",
-		pad + st.StatusGlyph(palette.StatusSkip) + st.SurfaceBg.Render(" ") + st.Muted.Render("passwords  ") + st.Muted.Render("asked here, once"),
+		pad + st.StatusGlyph(palette.StatusSkip) + st.SurfaceBg.Render(" ") + st.Muted.Render("passwords  ") + st.Muted.Render("asked once"),
 	}
 	return lines
 }
@@ -1076,26 +1091,33 @@ func (m Model) readFullLogLines() []string {
 	return out
 }
 
+// fullLogRows is how many log lines the overlay shows.
+func (m Model) fullLogRows() int {
+	lay := m.activeLayout()
+	return max(2, lay.Height-lay.PanelY-3)
+}
+
 func (m Model) renderFullLogOverlay(st palette.Styles) string {
 	lay := m.activeLayout()
 	all := m.readFullLogLines()
-	maxRows := max(6, lay.L.H-2)
-	start := min(max(0, m.logScroll), max(0, len(all)-maxRows))
-	end := min(len(all), start+maxRows)
-	var body []string
+	start := min(max(0, m.logScroll), max(0, len(all)-m.fullLogRows()))
+	end := min(len(all), start+m.fullLogRows())
+	body := make([]string, 0, end-start)
 	for _, line := range all[start:end] {
-		body = append(body, st.SurfaceBg.Render(" ")+st.Normal.Render(line))
+		body = append(body, st.SurfaceBg.Render(" ")+st.Normal.Render(ansi.Strip(line)))
 	}
 	title := "FULL LOG"
 	if p := m.logPath(); p != "" {
 		title += " · " + p
 	}
-	hdr := m.renderHeaderRow(st, lay.Width)
-	rail := m.renderUnifiedRail(st, lay.Width)
-	panel := st.PanelKindBox(palette.PanelMain, title, body, lay.Width-2, lay.L.H+2, m.frame, false)
+	rows := m.headerRows(st, lay)
+	panel := st.PanelKindBox(palette.PanelMain, title, body, lay.Width-2, m.fullLogRows()+2, m.frame, false)
+	for _, l := range strings.Split(panel, "\n") {
+		rows = append(rows, fitRowTo(st.Canvas.Render(" ")+l, lay.Width, st.Canvas))
+	}
 	foot := st.SurfaceBg.Render(" ") + st.FooterKey.Render("↑↓") + st.FooterDesc.Render(" scroll  ") +
 		st.FooterKey.Render("esc / l") + st.FooterDesc.Render(" close log")
-	return hdr + "\n" + rail + "\n" + panel + "\n" + foot
+	return strings.Join(append(rows, fitRowTo(foot, lay.Width, st.SurfaceBg)), "\n")
 }
 
 // copyResumeCommand emits an OSC 52 clipboard sequence notice and updates copiedNotice.
@@ -1152,7 +1174,7 @@ func (m Model) renderPromptSide(st palette.Styles, innerW, innerH int) []string 
 		case umbra.PromptZen:
 			l1 := pad + fg.Render("~/dev/umbra") + muted.Render(" main")
 			if dirty {
-				l1 += warn.Render(" *")
+				l1 += ion.Render(" *⇡") + warn.Render(" 2s")
 			}
 			ch := uv.Render("❯")
 			if failed {
@@ -1160,7 +1182,7 @@ func (m Model) renderPromptSide(st palette.Styles, innerW, innerH int) []string 
 			}
 			return []string{l1, pad + ch + st.SurfaceBg.Render(" ") + muted.Render(cmd)}
 		case umbra.PromptCapsule:
-			l1 := pad + pillEdge.Render("") + pill.Render(" ~/dev/umbra ") + pillEdge.Render("") +
+			l1 := pad + pillEdge.Render("◖") + pill.Render(" ~/dev/umbra ") + pillEdge.Render("◗") +
 				st.SurfaceBg.Render(" ") + uv.Render(" main")
 			if dirty {
 				l1 += warn.Render(" !1 +2") + ion.Render(" go1.27") + muted.Render(" 2.4s")

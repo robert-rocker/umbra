@@ -166,6 +166,7 @@ func runWindowsSetup(f windowsSetupFlags, stdout, stderr io.Writer, newEng engin
 	var rep umbra.WindowsReport
 	var distro string
 	var theme umbra.ThemeVariant
+	prompt := f.prompt
 	// --json is for scripts: it never opens the TUI, even with a terminal.
 	if f.distro == "" && !f.json && ttyAvailable() {
 		// The TUI asks the questions and runs the Windows phases; the saved state says where it stopped.
@@ -208,6 +209,9 @@ func runWindowsSetup(f windowsSetupFlags, stdout, stderr io.Writer, newEng engin
 			return notFinished()
 		}
 		distro, theme = st.Distro, st.Theme
+		if st.Prompt != "" { // the TUI's answer, which --prompt only preselected
+			prompt = st.Prompt
+		}
 		rep = umbra.WindowsReport{Distro: st.Distro}
 	} else {
 		theme = f.theme
@@ -229,11 +233,14 @@ func runWindowsSetup(f windowsSetupFlags, stdout, stderr io.Writer, newEng engin
 			if theme == "" {
 				theme = st.Theme
 			}
+			if prompt == "" {
+				prompt = st.Prompt
+			}
 		}
 		if theme == "" {
 			theme = umbra.ThemeUmbra
 		}
-		m := umbra.WindowsManifest{Family: f.distro, Theme: theme, Terminal: !f.noTerminal, ManifestPath: manifestPath}
+		m := umbra.WindowsManifest{Family: f.distro, Theme: theme, Prompt: prompt, Terminal: !f.noTerminal, ManifestPath: manifestPath}
 		if f.name != "" {
 			m.DistroName = f.name
 			m.DistroMode = "new"
@@ -300,7 +307,7 @@ func runWindowsSetup(f windowsSetupFlags, stdout, stderr io.Writer, newEng engin
 		}
 	}
 
-	script, err := handoffScript(assigns, theme, f.prompt, distro, manifest != nil, passwordStdin)
+	script, err := handoffScript(assigns, theme, prompt, distro, manifest != nil, passwordStdin)
 	if err != nil {
 		fmt.Fprintf(stderr, "umbra setup: %v\n", err)
 		return 2
@@ -417,8 +424,31 @@ func handoffAssignments() ([]string, error) {
 	return out, nil
 }
 
-// handoffScript is the POSIX sh the distro runs as root: fetch install.sh, then run it with
-// bash (it is a bash script: pipefail) and `setup`. Every value sits in single quotes and
+// bootstrapSh is the start of the handoff's POSIX sh: it installs what a bare distro image lacks
+// and gets ready to fetch install.sh into $f. The terminal shows the setup's own frame at that
+// moment, so no command writes to it: their output goes to a log, whose end is shown only when one
+// fails, and `say` keeps one status line. No command reads the terminal either (/dev/null): the
+// "Proceed with installation? [Y/n]" seen before is what pacman --noconfirm prints when it answers
+// by itself. install.ps1 holds the same text ($BootstrapSh; TestInstallPS1HasTheSameBootstrap).
+// One command's words are split on purpose: a double quote does not survive the trip (ADR 0042).
+const bootstrapSh = `set -e;
+log=$(mktemp /tmp/umbra-bootstrap.XXXXXX); f=$(mktemp /tmp/umbra-install.XXXXXX);
+trap 'rm -f $f' EXIT;
+say() { if [ -t 1 ]; then printf '\r\033[K  '; printf '%s ' $*; fi; };
+fail() { rc=$?; if [ -t 1 ]; then printf '\r\033[K'; fi;
+printf '%s\n' 'umbra: this distro could not be prepared. The end of the log:' >&2; tail -n 20 $log >&2;
+printf 'The whole log is %s, in the distro.\n' $log >&2; exit $rc; };
+quiet() { $* </dev/null >>$log 2>&1 || fail; };
+lacks() { for c in curl sudo awk tar gzip bash; do command -v $c >/dev/null 2>&1 || return 0; done; return 1; };
+pkgs='curl gawk tar gzip bash ca-certificates sudo';
+if lacks; then say Installing what setup needs ...;
+if command -v pacman >/dev/null 2>&1; then quiet pacman-key --init; quiet pacman-key --populate archlinux; quiet pacman -Sy --noconfirm --needed $pkgs;
+elif command -v dnf >/dev/null 2>&1; then quiet dnf install -y $pkgs;
+elif command -v apt-get >/dev/null 2>&1; then export DEBIAN_FRONTEND=noninteractive; quiet apt-get update; quiet apt-get install -y $pkgs; unset DEBIAN_FRONTEND; fi; fi;
+say Fetching the Umbra installer ...;`
+
+// handoffScript is the POSIX sh the distro runs as root: bootstrapSh, fetch install.sh, then run
+// it with bash (it is a bash script: pipefail) and `setup`. Every value sits in single quotes and
 // holds no quote; the script has no double quote.
 func handoffScript(assigns []string, theme umbra.ThemeVariant, prompt umbra.PromptStyle, distroName string, manifest, passwordStdin bool) (string, error) {
 	if err := shellQuotable("the theme", string(theme)); err != nil {
@@ -435,7 +465,7 @@ func handoffScript(assigns []string, theme umbra.ThemeVariant, prompt umbra.Prom
 		}
 	}
 	var b strings.Builder
-	b.WriteString("set -e; f=$(mktemp); curl -fsSL '" + installScriptURL + "' -o $f; ")
+	b.WriteString(strings.ReplaceAll(bootstrapSh, "\n", " ") + " quiet curl -fsSL " + installScriptURL + " -o $f; rm -f $log; ")
 	for _, a := range assigns {
 		b.WriteString(a + " ")
 	}

@@ -56,7 +56,7 @@ func (m Model) writeField(b *strings.Builder, st palette.Styles, active bool, la
 	line := "  " + label + ": " + shown
 	if active {
 		cursor = "_"
-		b.WriteString(st.Selected.Render("➜ "+label+": "+shown+cursor) + "\n")
+		b.WriteString(markFocus + st.Selected.Render("➜ "+label+": "+shown+cursor) + "\n")
 		return
 	}
 	b.WriteString(st.Normal.Render(line) + "\n")
@@ -64,17 +64,43 @@ func (m Model) writeField(b *strings.Builder, st palette.Styles, active bool, la
 
 func (m Model) writeMsg(b *strings.Builder, st palette.Styles) {
 	if m.msg != "" {
-		b.WriteString("\n" + st.Error.Render(m.msg) + "\n")
+		b.WriteString(markPin + "\n" + st.Error.Render(m.msg) + "\n")
 	}
 }
 
 // ---- User ----
 
+// firstField is the first field of the user screen the person can edit: only the password when
+// the manifest names the user already.
+func (m Model) firstField() int {
+	if m.askPassword {
+		return 1
+	}
+	return 0
+}
+
+// prevField goes back one field of the user screen; false on the first one. What the person
+// repeated is typed again, so it never outlives the password it repeats.
+func (m Model) prevField() (Model, bool) {
+	if m.field <= m.firstField() {
+		return m, false
+	}
+	m.field--
+	m.inputs.confirm, m.msg = "", ""
+	return m, true
+}
+
 func (m Model) updateUser(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	switch msg.String() {
+	switch k := msg.String(); k {
+	case "shift+tab", "up":
+		m, _ = m.prevField()
+		return m, nil
 	case "esc":
+		if p, ok := m.prevField(); ok {
+			return p, nil
+		}
 		return m.back(), nil
-	case "enter":
+	case "enter", "tab", "down":
 		switch m.field {
 		case 0:
 			if err := runtime.ValidUserName(m.inputs.name); err != nil {
@@ -93,14 +119,19 @@ func (m Model) updateUser(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			}
 			m.field = 2
 		default:
+			if k != "enter" {
+				return m, nil // the last field: only Enter leaves the screen
+			}
 			if m.inputs.confirm != m.inputs.pw {
+				// Either one can hold the typo, and neither can be read: both start over.
+				m.inputs.pw, m.inputs.confirm, m.field = "", "", 1
 				m.msg = m.tr.PasswordMatch
 				return m, nil
 			}
 			if m.askPassword {
 				// The manifest names the user already: only the password was missing.
 				m.sec.UserPassword = m.inputs.pw
-				return m.enter(ScreenReview), nil
+				return m.enter(ScreenReview).tryStart()
 			}
 			m.man.User = &umbra.SetupUser{Name: m.inputs.name, Create: true}
 			m.sec.UserPassword = m.inputs.pw
@@ -130,9 +161,13 @@ func (m Model) viewUser(b *strings.Builder, st palette.Styles) {
 				bRole = "accent"
 				lblSt = st.Title
 			}
-			b.WriteString(lblSt.Render(label) + "\n")
+			focus := ""
+			if active {
+				focus = markFocus
+			}
+			b.WriteString(focus + lblSt.Render(label) + "\n")
 			for _, line := range st.InputBox(val, boxW, bRole, active) {
-				b.WriteString(line + "\n")
+				b.WriteString(focus + line + "\n")
 			}
 			if hint != "" {
 				b.WriteString(st.Muted.Render("  "+hint) + "\n")
@@ -229,17 +264,37 @@ func (m Model) viewSources(b *strings.Builder, st palette.Styles) {
 
 // ---- Agents ----
 
+// The choices of the Agents screen, in order.
+const (
+	agentsNow = iota
+	agentsLater
+	agentsSkip
+	agentsChoices
+)
+
+func agentsChoice(a umbra.SetupAgents) int {
+	switch {
+	case !a.Orchestrator:
+		return agentsSkip
+	case a.Later:
+		return agentsLater
+	}
+	return agentsNow
+}
+
 func (m Model) updateAgents(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	k := msg.String()
-	if k == "esc" {
-		return m.back(), nil
-	}
 	if m.field == 0 {
 		switch k {
-		case "space", " ", "x", "up", "down", "k", "j":
-			m.man.Agents.Orchestrator = !m.man.Agents.Orchestrator
+		case "esc":
+			return m.back(), nil
+		case "up", "k", "down", "j":
+			m.cur = moveCursor(k, m.cur, agentsChoices)
+		case "space", " ", "x":
+			m.cur = (m.cur + 1) % agentsChoices
 		case "enter":
-			if !m.man.Agents.Orchestrator {
+			m.man.Agents = umbra.SetupAgents{Orchestrator: m.cur != agentsSkip, Later: m.cur == agentsLater}
+			if m.cur != agentsNow {
 				m.sec.JiraEmail, m.sec.JiraToken = "", ""
 				return m.next(), nil
 			}
@@ -247,9 +302,16 @@ func (m Model) updateAgents(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
-	if k == "enter" {
+	switch k {
+	case "esc", "shift+tab", "up":
+		m.field--
+		return m, nil
+	case "enter", "tab", "down":
 		if m.field == 1 {
 			m.field = 2
+			return m, nil
+		}
+		if k != "enter" {
 			return m, nil
 		}
 		// Both may stay empty: the credentials are optional.
@@ -261,8 +323,8 @@ func (m Model) updateAgents(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 func (m Model) viewAgents(b *strings.Builder, st palette.Styles) {
 	b.WriteString(st.Title.Render(m.tr.AgentsTitle) + "\n\n")
-	m.writeChecks(b, st, []checkItem{{m.tr.AgentsOrch, "", m.man.Agents.Orchestrator}})
 	if m.field > 0 {
+		b.WriteString(st.Selected.Render("(●)") + st.SurfaceBg.Render(" ") + st.Normal.Render(m.tr.AgentsNow) + "\n")
 		b.WriteString("\n" + st.Muted.Render(m.tr.AgentsJira) + "\n")
 		email := mask(m.inputs.email)
 		if m.field == 1 {
@@ -270,6 +332,17 @@ func (m Model) viewAgents(b *strings.Builder, st palette.Styles) {
 		}
 		m.writeField(b, st, m.field == 1, m.tr.AgentsEmail, email)
 		m.writeField(b, st, m.field == 2, m.tr.AgentsToken, mask(m.inputs.token))
+	} else {
+		for i, o := range [agentsChoices][2]string{
+			{m.tr.AgentsNow, m.tr.AgentsNowDesc},
+			{m.tr.AgentsLater, m.tr.AgentsLaterDesc},
+			{m.tr.AgentsSkip, m.tr.AgentsSkipDesc},
+		} {
+			if i > 0 {
+				b.WriteString("\n")
+			}
+			m.writeRadioOption(b, st, m.cur == i, o[0], o[1])
+		}
 	}
 	if m.width < 60 || m.height < 16 {
 		b.WriteString("\n" + st.Muted.Render(m.tr.HelpTicks))
@@ -289,7 +362,7 @@ func (m Model) updateSudo(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		m.sec.SudoPassword = m.inputs.sudo
 		m.sudoDone = true
-		return m.enter(ScreenReview), nil
+		return m.enter(ScreenReview).tryStart()
 	}
 	return m.edit(msg), nil
 }

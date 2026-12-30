@@ -103,7 +103,7 @@ func TestWindowsScreensOrder(t *testing.T) {
 	}
 	m, cmd := start(t, m)
 	m = runToDone(t, m, cmd)
-	if len(eng.winGot) != 1 || eng.winGot[0] != (umbra.WindowsManifest{Family: "ubuntu", Theme: umbra.ThemeUmbra, Terminal: true}) {
+	if len(eng.winGot) != 1 || eng.winGot[0] != (umbra.WindowsManifest{Family: "ubuntu", Theme: umbra.ThemeUmbra, Prompt: umbra.PromptEclipse, Terminal: true}) {
 		t.Fatalf("WindowsSetup got %+v", eng.winGot)
 	}
 	if eng.saves != 0 {
@@ -119,14 +119,14 @@ func TestWindowsChoicesReachTheManifest(t *testing.T) {
 	if m.Screen() != ScreenPrompt {
 		t.Fatalf("screen = %v, want prompt", m.Screen())
 	}
-	m = enter(m) // default eclipse prompt
+	m = enter(down(m, 1)) // zen
 	if m.Screen() != ScreenTerminal {
 		t.Fatalf("screen = %v", m.Screen())
 	}
 	m = enter(space(m)) // the terminal off
 	m, cmd := start(t, m)
 	runToDone(t, m, cmd)
-	if want := (umbra.WindowsManifest{Family: "arch", Theme: umbra.ThemeVoid, Terminal: false}); len(eng.winGot) != 1 || eng.winGot[0] != want {
+	if want := (umbra.WindowsManifest{Family: "arch", Theme: umbra.ThemeVoid, Prompt: umbra.PromptZen, Terminal: false}); len(eng.winGot) != 1 || eng.winGot[0] != want {
 		t.Fatalf("WindowsSetup got %+v, want %+v", eng.winGot, want)
 	}
 

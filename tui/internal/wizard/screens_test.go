@@ -155,12 +155,146 @@ func TestPasswordsMustMatch(t *testing.T) {
 	if !strings.Contains(m.View().Content, "do not match") {
 		t.Fatalf("no mismatch message:\n%s", m.View().Content)
 	}
-	m = drive(m, key(tea.KeyBackspace))
-	m = drive(m, key(tea.KeyBackspace))
-	m = drive(m, key(tea.KeyBackspace))
+	// The typo can be in either one: both are typed again, from the first.
+	if m.field != 1 || m.inputs.pw != "" || m.inputs.confirm != "" {
+		t.Fatalf("after a mismatch: field=%d inputs=%+v, want the empty password field", m.field, m.inputs)
+	}
+	m = enter(typeText(m, "one"))
 	m = enter(typeText(m, "one"))
 	if m.Screen() != ScreenMode || m.sec.UserPassword != "one" {
 		t.Fatalf("matching passwords: screen=%v", m.Screen())
+	}
+}
+
+func TestUserFieldsStepBack(t *testing.T) {
+	shiftTab := tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}
+	for name, back := range map[string]tea.KeyPressMsg{"shift+tab": shiftTab, "up": key(tea.KeyUp), "esc": key(tea.KeyEscape)} {
+		m := boot(t, linuxEngine(true))
+		m = enter(typeText(m, "ana"))
+		m = enter(typeText(m, "one"))
+		m = drive(typeText(m, "tw"), back)
+		if m.field != 1 || m.inputs.pw != "one" || m.inputs.confirm != "" {
+			t.Fatalf("%s from confirm: field=%d inputs=%+v", name, m.field, m.inputs)
+		}
+		m = drive(m, back)
+		if m.field != 0 || m.inputs.name != "ana" {
+			t.Fatalf("%s from password: field=%d inputs=%+v", name, m.field, m.inputs)
+		}
+		if m = drive(m, back); m.Screen() != ScreenUser || m.field != 0 {
+			t.Fatalf("%s on the first field of the first screen: screen=%v field=%d", name, m.Screen(), m.field)
+		}
+	}
+
+	// Only the password is asked: it is the first field, and Esc on it leaves to GitHub.
+	m := enter(until(t, boot(t, rootRerun()), ScreenGH))
+	m = drive(enter(typeText(m, "pw")), shiftTab)
+	if m = drive(m, shiftTab); m.field != 1 {
+		t.Fatalf("stepped back to a name that is not editable: field=%d", m.field)
+	}
+	if m = drive(m, key(tea.KeyEscape)); m.Screen() != ScreenGH {
+		t.Fatalf("esc on the first editable field: screen=%v, want GitHub", m.Screen())
+	}
+}
+
+// TestOneEnterStartsTheRun presses Enter on the review before the plan is there: the run starts
+// on its own when it arrives, and after the password when it needs one.
+func TestOneEnterStartsTheRun(t *testing.T) {
+	step := func(m Model, msg tea.Msg) (Model, tea.Cmd) {
+		tm, cmd := m.Update(msg)
+		return tm.(Model), cmd
+	}
+	atReview := func(eng *fakeEngine) (Model, tea.Cmd) {
+		m, plan := step(until(t, boot(t, eng), ScreenGH), key(tea.KeyEnter))
+		if m.Screen() != ScreenReview || !m.planning {
+			t.Fatalf("screen=%v planning=%v", m.Screen(), m.planning)
+		}
+		return m, plan
+	}
+
+	for _, dry := range []bool{false, true} {
+		eng := linuxEngine(false)
+		eng.env.SudoCached = true
+		m, plan := atReview(eng)
+		if dry {
+			m, _ = step(m, key(tea.KeyRight))
+		}
+		m, cmd := step(m, key(tea.KeyEnter))
+		if cmd != nil || !m.startQueued || !strings.Contains(m.View().Content, "Preparing plan") {
+			t.Fatalf("Enter while planning: queued=%v\n%s", m.startQueued, m.View().Content)
+		}
+		m, save := step(m, plan())
+		if save == nil || !m.saving {
+			t.Fatal("the plan arrived and the run did not start")
+		}
+		if _, again := step(m, key(tea.KeyEnter)); again != nil {
+			t.Fatal("Enter while saving saved again")
+		}
+		if m = drive(m, save()); m.Screen() != ScreenRunning || eng.saves != 1 || m.dryRun != dry {
+			t.Fatalf("screen=%v saves=%d dry=%v", m.Screen(), eng.saves, m.dryRun)
+		}
+	}
+
+	for name, c := range map[string]struct {
+		eng    *fakeEngine
+		screen Screen
+		times  int
+	}{
+		"sudo": {func() *fakeEngine {
+			e := linuxEngine(false)
+			e.setupPlan = umbra.SetupPlan{NeedsRoot: true}
+			return e
+		}(), ScreenSudo, 1},
+		"new user": {rootRerun(), ScreenUser, 2},
+	} {
+		m, plan := atReview(c.eng)
+		m, _ = step(m, key(tea.KeyEnter))
+		if m, _ = step(m, plan()); m.Screen() != c.screen {
+			t.Fatalf("%s: screen=%v, want the password", name, m.Screen())
+		}
+		for range c.times {
+			m = enter(typeText(m, "pw-1"))
+		}
+		if m.Screen() != ScreenRunning || c.eng.saves != 1 {
+			t.Fatalf("%s: after the password: screen=%v saves=%d", name, m.Screen(), c.eng.saves)
+		}
+	}
+
+	// Leaving the review takes the request back, and the plan of the first visit is not the second's.
+	m, stale := atReview(linuxEngine(false))
+	m, _ = step(m, key(tea.KeyEnter))
+	m, _ = step(m, key(tea.KeyEscape))
+	m, _ = step(m, key(tea.KeyEnter))
+	if m, cmd := step(m, stale()); cmd != nil || !m.planning || m.startQueued {
+		t.Fatalf("an old plan was taken: planning=%v queued=%v", m.planning, m.startQueued)
+	}
+}
+
+func TestPromptFromWindowsIsNotAskedAgain(t *testing.T) {
+	boot := func(cfg Config) Model {
+		cfg.Engine, cfg.Lang = linuxEngine(true), i18n.EN
+		m := New(cfg)
+		return drive(m, m.Init()())
+	}
+	m := boot(Config{FromWindows: true, Theme: umbra.ThemeVoid, Prompt: umbra.PromptZen, DistroName: "umbra-arch"})
+	if slices.Contains(m.flow(), ScreenPrompt) || slices.Contains(m.flow(), ScreenTheme) {
+		t.Fatalf("flow = %v", m.flow())
+	}
+	tm, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	if v := plainText(tm.(Model).View().Content); !strings.Contains(v, "prompt     zen") {
+		t.Fatalf("the prompt is not among what came from Windows:\n%s", v)
+	}
+	if got := m.finalManifest().Prompt; got != umbra.PromptZen {
+		t.Fatalf("manifest prompt = %q", got)
+	}
+	m.screen = ScreenReview
+	if v := m.View().Content; !strings.Contains(v, "Prompt: zen") {
+		t.Fatalf("the review does not show the prompt:\n%s", v)
+	}
+	// Asked when Windows did not say, or when --prompt is a plain Linux run's preselection.
+	for _, cfg := range []Config{{FromWindows: true, Theme: umbra.ThemeVoid}, {Prompt: umbra.PromptZen}} {
+		if m := boot(cfg); !slices.Contains(m.flow(), ScreenPrompt) {
+			t.Fatalf("%+v: flow = %v", cfg, m.flow())
+		}
 	}
 }
 
@@ -308,6 +442,26 @@ func TestAgentsCredentialsSkippable(t *testing.T) {
 	}
 	if raw := string(mustJSON(m.man)); strings.Contains(strings.ToLower(raw), "token") || strings.Contains(strings.ToLower(raw), "jira") {
 		t.Fatalf("the manifest has a credential field: %s", raw)
+	}
+}
+
+func TestAgentsLaterAsksNothingMore(t *testing.T) {
+	m := until(t, boot(t, linuxEngine(false)), ScreenAgents)
+	m = enter(drive(m, key(tea.KeyUp)))
+	if m.Screen() != ScreenGH || m.man.Agents != (umbra.SetupAgents{Orchestrator: true, Later: true}) {
+		t.Fatalf("screen=%v agents=%+v", m.Screen(), m.man.Agents)
+	}
+	// Coming back shows the choice, and another one replaces it.
+	m = drive(m, key(tea.KeyEscape))
+	if m.cur != agentsLater {
+		t.Fatalf("cursor = %d, want the choice made", m.cur)
+	}
+	m = enter(drive(m, key(tea.KeyUp)))
+	if m.field != 1 || m.man.Agents != (umbra.SetupAgents{Orchestrator: true}) {
+		t.Fatalf("field=%d agents=%+v", m.field, m.man.Agents)
+	}
+	if m = drive(m, key(tea.KeyEscape)); m.Screen() != ScreenAgents || m.field != 0 {
+		t.Fatalf("esc on the email: screen=%v field=%d", m.Screen(), m.field)
 	}
 }
 

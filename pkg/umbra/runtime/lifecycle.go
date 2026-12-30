@@ -12,6 +12,7 @@ import (
 
 	"github.com/robert-rocker/umbra/internal/deploy"
 	"github.com/robert-rocker/umbra/internal/domain"
+	"github.com/robert-rocker/umbra/internal/fishplug"
 	"github.com/robert-rocker/umbra/internal/providers"
 	"github.com/robert-rocker/umbra/pkg/umbra"
 )
@@ -394,6 +395,15 @@ func (e *engine) UpdateTools(ctx context.Context, opts umbra.UpdateOptions, emit
 	m, err := e.loadOrDefaultManifest()
 	if err != nil {
 		return res, err
+	}
+
+	// Before `fisher update`, which would install what fish_plugins still lists.
+	if pruned, err := fishplug.Prune(filepath.Join(env.HomeDir, ".config", "fish")); err != nil {
+		res.Warnings = append(res.Warnings, fmt.Sprintf("fish plugins: %v", err))
+	} else {
+		for _, p := range pruned {
+			send("update", p, "ok", "removed: Umbra no longer ships it")
+		}
 	}
 
 	if opts.Latest {

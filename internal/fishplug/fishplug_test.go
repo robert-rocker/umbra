@@ -197,3 +197,55 @@ func TestInstallRefusesATarballThatDecompressesTooMuch(t *testing.T) {
 		t.Fatal("something was written")
 	}
 }
+
+// done starts powershell.exe in WSL: the copy Umbra installed goes, one the person added stays.
+func TestPruneRemovesOnlyWhatUmbraInstalled(t *testing.T) {
+	setup := func(list string) (dir, file string) {
+		dir = t.TempDir()
+		file = filepath.Join(dir, "conf.d", "done.fish")
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for p, body := range map[string]string{file: "# done\n", filepath.Join(dir, "fish_plugins"): list} {
+			if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return dir, file
+	}
+	dir, file := setup("jorgebucaran/fisher@4.4.8\nfranciscolourenco/done@1.21.1\nmine/plugin\n")
+	pruned, err := Prune(dir)
+	if err != nil || len(pruned) != 1 {
+		t.Fatalf("pruned = %v, %v", pruned, err)
+	}
+	if _, err := os.Stat(file); !os.IsNotExist(err) {
+		t.Fatalf("done.fish is still there: %v", err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "fish_plugins")); string(b) != "jorgebucaran/fisher@4.4.8\nmine/plugin\n" {
+		t.Fatalf("fish_plugins = %q", b)
+	}
+	if pruned, err := Prune(dir); err != nil || pruned != nil {
+		t.Fatalf("second prune = %v, %v", pruned, err)
+	}
+
+	dir, file = setup("franciscolourenco/done\n")
+	if pruned, err := Prune(dir); err != nil || pruned != nil {
+		t.Fatalf("the person's plugin: pruned = %v, %v", pruned, err)
+	}
+	if _, err := os.Stat(file); err != nil {
+		t.Fatalf("the person's done.fish is gone: %v", err)
+	}
+	if pruned, err := Prune(t.TempDir()); err != nil || pruned != nil {
+		t.Fatalf("no fish_plugins: %v, %v", pruned, err)
+	}
+
+	// The sync prunes too, even when the network then fails.
+	dir, file = setup("franciscolourenco/done@1.21.1\n")
+	tgz := fisherTar(t)
+	if err := Install(context.Background(), serve(nil), []Pin{pinFor(t, tgz)}, dir); err == nil {
+		t.Fatal("install without a server worked")
+	}
+	if _, err := os.Stat(file); !os.IsNotExist(err) {
+		t.Fatalf("done.fish survived the sync: %v", err)
+	}
+}

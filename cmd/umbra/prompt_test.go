@@ -87,7 +87,7 @@ func TestCLIPromptListAndSet(t *testing.T) {
 				t.Errorf("starship.toml for %s missing %s", style, pal)
 			}
 		}
-		if style == "zen" && !strings.Contains(starship, "$directory$git_branch") {
+		if style == "zen" && !strings.Contains(starship, "$username$hostname$directory$git_branch$git_state$git_status$cmd_duration\n$python$character") {
 			t.Errorf("expected zen format markers in starship.toml:\n%s", starship)
 		}
 	}

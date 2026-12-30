@@ -150,7 +150,6 @@ func TestFishPinsAreComplete(t *testing.T) {
 		"meaningful-ooo/sponge@1.1.0",
 		"nickeb96/puffer-fish@v1.1.0",
 		"gazorby/fish-abbreviation-tips@v0.7.0",
-		"franciscolourenco/done@1.21.1",
 	}
 	if !slices.Equal(repos, want) {
 		t.Fatalf("plugins = %v, want %v", repos, want)

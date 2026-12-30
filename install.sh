@@ -30,6 +30,18 @@ fi
 BIN_DIR="${UMBRA_BIN_DIR:-$HOME/.local/bin}"
 DATA_DIR="${UMBRA_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/umbra}"
 
+# status <text>: one line on a terminal that the next one replaces, and that setup's screen or an
+# error message starts clean of; nothing in a log.
+status() {
+  [ ! -t 2 ] || printf '\r\033[K%s' "${1:+  $1}" >&2
+}
+
+die() {
+  status ""
+  echo "umbra: $1" >&2
+  exit 1
+}
+
 detect_os() {
   case "$(uname -s)" in
     Linux)  echo "linux" ;;
@@ -72,6 +84,7 @@ fi
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
+status "Downloading Umbra..."
 
 if [ -z "${UMBRA_RELEASE_URL:-}" ] && [ "$VERSION" = "latest" ]; then
   if ! curl -fsL "${base_url}/checksums.txt" -o "${tmp}/checksums.txt" 2>/dev/null; then
@@ -79,22 +92,22 @@ if [ -z "${UMBRA_RELEASE_URL:-}" ] && [ "$VERSION" = "latest" ]; then
     # release (pre-releases included) that actually publishes checksums.txt.
     tag="$(curl -fsSL -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/${REPO}/releases?per_page=30" \
       | sed -n 's#.*"browser_download_url"[[:space:]]*:[[:space:]]*"[^"]*/releases/download/\([^"/]*\)/checksums\.txt".*#\1#p' | head -n 1)"
-    [ -n "$tag" ] || { echo "umbra: no release of ${REPO} publishes checksums.txt" >&2; exit 1; }
+    [ -n "$tag" ] || die "no release of ${REPO} publishes checksums.txt"
     base_url="https://github.com/${REPO}/releases/download/${tag}"
-    curl -fsSL "${base_url}/checksums.txt" -o "${tmp}/checksums.txt"
+    curl -fsSL "${base_url}/checksums.txt" -o "${tmp}/checksums.txt" || die "could not download checksums.txt from ${base_url}"
   fi
 else
-  curl -fsSL "${base_url}/checksums.txt" -o "${tmp}/checksums.txt"
+  curl -fsSL "${base_url}/checksums.txt" -o "${tmp}/checksums.txt" || die "could not download checksums.txt from ${base_url}"
 fi
 
 # fetch <asset>: download one release asset into $tmp and check it against checksums.txt.
 fetch() {
-  curl -fsSL "${base_url}/$1" -o "${tmp}/$1"
+  curl -fsSL "${base_url}/$1" -o "${tmp}/$1" || die "could not download $1 from ${base_url}"
   local expected actual
   expected="$(awk -v f="$1" '$2 == f || $2 == "*" f {print $1; exit}' "${tmp}/checksums.txt")"
-  [ -n "$expected" ] || { echo "umbra: checksum entry missing for $1" >&2; exit 1; }
+  [ -n "$expected" ] || die "checksum entry missing for $1"
   actual="$(sha256_file "${tmp}/$1")"
-  [ "$actual" = "$expected" ] || { echo "umbra: sha256 mismatch for $1" >&2; exit 1; }
+  [ "$actual" = "$expected" ] || die "sha256 mismatch for $1"
 }
 
 # Every asset is checked before anything is installed.
@@ -103,6 +116,7 @@ tui_archive="umbra-tui_$(detect_os)_$(detect_arch).tar.gz"
 fetch "$archive"
 [ "${UMBRA_NO_TUI:-0}" = 1 ] || fetch "$tui_archive"
 [ "${UMBRA_NO_AI:-0}" = 1 ] || fetch umbra-ai.tar.gz
+status ""
 mkdir -p "$BIN_DIR"
 tar -xzf "${tmp}/${archive}" -C "$tmp" umbra
 install -m 0755 "${tmp}/umbra" "${BIN_DIR}/umbra"

@@ -190,6 +190,29 @@ func TestAgentsStagePendingWithoutToken(t *testing.T) {
 	}
 }
 
+func TestAgentsStageLaterLeavesTheCommands(t *testing.T) {
+	r := &agentsRunner{}
+	e, aiDir := agentsEngine(t, r)
+	m := withOrchestrator()
+	m.Agents.Later = true
+	rep, err := e.Setup(m, umbra.SetupOptions{Mode: umbra.ModePersonal}, nil)
+	if err != nil || !rep.OK {
+		t.Fatalf("setup: %+v, %v", rep, err)
+	}
+	if st := stageStatus(rep)[umbra.StageAgents]; st != umbra.StageSkipped || len(orchCalls(r.calls)) != 0 {
+		t.Fatalf("agents stage = %q, uv calls = %v, want nothing run", st, orchCalls(r.calls))
+	}
+	i := slices.IndexFunc(rep.Pending, func(s string) bool { return strings.HasPrefix(s, "Orchestrator: installed, not synced") })
+	if i < 0 {
+		t.Fatalf("pending = %q", rep.Pending)
+	}
+	for _, want := range []string{"uv sync --frozen --directory '" + aiDir + "'", "umbra orchestrator secrets set JIRA_EMAIL", "umbra orchestrator secrets set JIRA_TOKEN"} {
+		if !strings.Contains(rep.Pending[i], want) {
+			t.Errorf("pending %q lacks %q", rep.Pending[i], want)
+		}
+	}
+}
+
 func TestAgentsStageSkippedWithoutOrchestrator(t *testing.T) {
 	r := &agentsRunner{}
 	e, _ := agentsEngine(t, r)

@@ -39,7 +39,7 @@ func runPrompt(args []string, stdout, stderr io.Writer, newEng engineFactory) in
 		}
 		styles := []map[string]any{
 			{"id": string(umbra.PromptEclipse), "description": "Heavy 2-line cockpit frame (┏━ / ┗━)", "active": active == umbra.PromptEclipse},
-			{"id": string(umbra.PromptZen), "description": "Minimal frameless Pure-style prompt", "active": active == umbra.PromptZen},
+			{"id": string(umbra.PromptZen), "description": "Minimal, like Pure: path, git and duration, then ❯", "active": active == umbra.PromptZen},
 			{"id": string(umbra.PromptCapsule), "description": "Modern Nerd Font rounded pills", "active": active == umbra.PromptCapsule},
 			{"id": string(umbra.PromptOrbit), "description": "Single-line high-density with [work]/[personal] badge", "active": active == umbra.PromptOrbit},
 		}

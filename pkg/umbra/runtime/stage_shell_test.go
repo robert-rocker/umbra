@@ -115,7 +115,7 @@ func TestShellStageSetsTheLoginShell(t *testing.T) {
 	if err != nil || !rep.OK {
 		t.Fatalf("setup: %+v, %v", rep, err)
 	}
-	if got := chshCalls(r.calls); !slices.Equal(got, []string{"sudo chsh -s /usr/bin/fish robert"}) {
+	if got := chshCalls(r.calls); !slices.Equal(got, []string{"sudo -n chsh -s /usr/bin/fish robert"}) {
 		t.Fatalf("chsh calls = %v", got)
 	}
 	if !slices.ContainsFunc(r.calls, func(c string) bool { return strings.HasSuffix(c, "apt-get install -y --no-install-recommends fish") }) {
@@ -219,7 +219,7 @@ func TestShellStageFailureStopsTheRun(t *testing.T) {
 
 // appendCall is the call that adds path to the shells file, as the fake runner records it.
 func appendCall(prefix, path, file string) string {
-	return "sudo sh -c " + `printf '%s%s\n' "$1" "$2" >> "$3"` + " sh " + prefix + " " + path + " " + file
+	return "sudo -n sh -c " + `printf '%s%s\n' "$1" "$2" >> "$3"` + " sh " + prefix + " " + path + " " + file
 }
 
 func shellsFile(state string) string {
@@ -318,7 +318,7 @@ func TestShellStageUsesTheShellsRealPath(t *testing.T) {
 	if _, err := eng.Setup(withShell(umbra.ShellFish, nil), umbra.SetupOptions{Mode: umbra.ModePersonal}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if got := chshCalls(r.calls); !slices.Equal(got, []string{"sudo chsh -s /usr/local/bin/fish robert"}) {
+	if got := chshCalls(r.calls); !slices.Equal(got, []string{"sudo -n chsh -s /usr/local/bin/fish robert"}) {
 		t.Fatalf("chsh calls = %v", got)
 	}
 }

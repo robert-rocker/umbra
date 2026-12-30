@@ -121,6 +121,7 @@ func (e *engine) WindowsState() (umbra.WindowsState, error) {
 	st := umbra.WindowsState{
 		WSLEnabled: c.Enabled(ctx),
 		Theme:      themeOr(saved.Manifest.Theme),
+		Prompt:     saved.Manifest.Prompt,
 		Resuming:   saved.PendingRestart,
 		Distro:     saved.Distro,
 		Ready:      saved.ready(),
@@ -237,6 +238,11 @@ func (e *engine) WindowsSetup(m umbra.WindowsManifest, emit umbra.EventHandler) 
 	m.Theme = themeOr(m.Theme)
 	if _, err := umbra.ParseThemeVariant(string(m.Theme)); err != nil {
 		return umbra.WindowsReport{}, err
+	}
+	if m.Prompt != "" { // empty stays empty: the distro then asks
+		if _, err := umbra.ParsePromptStyle(string(m.Prompt)); err != nil {
+			return umbra.WindowsReport{}, err
+		}
 	}
 	if !validFamily(m.Family) {
 		return umbra.WindowsReport{}, fmt.Errorf("invalid distro %q: must be ubuntu, fedora, arch or powershell", m.Family)
@@ -402,8 +408,16 @@ func (e *engine) windowsPowerShellSetup(ctx context.Context, m umbra.WindowsMani
 	var fatal error
 	run.phase(phaseDistroInstall, "configuring Umbra PowerShell 7 stack", func() (string, string) {
 		run.rep.Distro = "powershell"
+		if policy, err := e.scriptPolicy(ctx); err == nil && policy.Blocks() && policy.ByGroupPolicy() {
+			fatal = errors.New(policy.GroupPolicyNotice())
+			return "fail", fatal.Error()
+		}
 		if script := e.findPowerShellBootstrap(); script != "" && e.runner.LookPath("pwsh") {
-			out, err := e.runner.Run(ctx, "pwsh", "-NoProfile", "-File", script)
+			args := []string{"-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, "-Theme", string(m.Theme)}
+			if m.Prompt != "" {
+				args = append(args, "-Prompt", string(m.Prompt))
+			}
+			out, err := e.runner.Run(ctx, "pwsh", args...)
 			if err != nil {
 				msg := strings.TrimSpace(out)
 				if msg == "" {
@@ -414,7 +428,7 @@ func (e *engine) windowsPowerShellSetup(ctx context.Context, m umbra.WindowsMani
 			}
 			return "ok", "PowerShell 7 stack bootstrapped via " + script
 		}
-		res, err := e.Apply(umbra.Selection{Mode: umbra.ModePersonal, Theme: m.Theme}, umbra.ApplyOptions{}, nil)
+		res, err := e.Apply(umbra.Selection{Mode: umbra.ModePersonal, Theme: m.Theme, Prompt: m.Prompt}, umbra.ApplyOptions{}, nil)
 		if err != nil {
 			fatal = fmt.Errorf("PowerShell config apply failed: %w", err)
 			return "fail", fatal.Error()
@@ -433,6 +447,61 @@ func (e *engine) windowsPowerShellSetup(ctx context.Context, m umbra.WindowsMani
 		return e.windowsTerminal(ctx, m, &run.rep)
 	})
 	return run.rep, save()
+}
+
+// scriptPolicy reads PowerShell 7's execution policy; without pwsh there is none to read.
+func (e *engine) scriptPolicy(ctx context.Context) (winsys.ScriptPolicy, error) {
+	if !e.runner.LookPath("pwsh") {
+		return winsys.ScriptPolicy{}, errors.New("pwsh is not installed")
+	}
+	return winsys.ReadScriptPolicy(ctx, e.runner)
+}
+
+// powershellDoctorChecks says whether PowerShell 7 can load Umbra's profile on this host.
+func (e *engine) powershellDoctorChecks(ctx context.Context) []umbra.CheckResult {
+	policy, err := e.scriptPolicy(ctx)
+	if err != nil {
+		return nil
+	}
+	c := umbra.CheckResult{Name: "powershell-policy", Category: "environment", Status: umbra.CheckPass,
+		Message: "PowerShell 7 can load its profile (" + policy.Policy + ")"}
+	installed := len(e.detectPowerShellExisting()) > 0
+	switch {
+	case policy.Blocks() && policy.ByGroupPolicy():
+		c.Status, c.Message = umbra.CheckWarn, fmt.Sprintf("Group Policy (%s: %s) stops unsigned scripts: PowerShell 7 can't load Umbra's profile", policy.Scope, policy.Policy)
+		c.Hint = "ask your IT team to allow RemoteSigned for PowerShell 7, or use Umbra in WSL, which is not affected"
+	case !installed:
+		return nil
+	case policy.NeedsFlag():
+		cmd, _ := readFragmentPwsh(e.probe.Getenv("LOCALAPPDATA"))
+		if strings.Contains(cmd, "-ExecutionPolicy") {
+			c.Message = "scripts are off by default here (Restricted): the Umbra terminal profile allows its own"
+			break
+		}
+		c.Status, c.Message = umbra.CheckWarn, "scripts are off by default here (Restricted): PowerShell 7 can't load Umbra's profile"
+		c.Hint = "run install.ps1 again: it sets up an Umbra terminal profile that starts pwsh with -ExecutionPolicy RemoteSigned"
+	case policy.Blocks():
+		c.Status, c.Message = umbra.CheckWarn, fmt.Sprintf("the %s policy of %s stops unsigned scripts: PowerShell 7 can't load Umbra's profile", policy.Policy, policy.Scope)
+		c.Hint = "sign the profile, or start PowerShell with: pwsh -ExecutionPolicy RemoteSigned"
+	}
+	return []umbra.CheckResult{c}
+}
+
+// readFragmentPwsh returns the command line of the deployed Umbra PowerShell 7 terminal profile.
+func readFragmentPwsh(localAppData string) (string, bool) {
+	raw, err := os.ReadFile(filepath.Join(localAppData, "Microsoft", "Windows Terminal", "Fragments", "Umbra", "umbra-powershell.json"))
+	if err != nil {
+		return "", false
+	}
+	var doc struct {
+		Profiles []struct {
+			Commandline string `json:"commandline"`
+		} `json:"profiles"`
+	}
+	if json.Unmarshal(raw, &doc) != nil || len(doc.Profiles) == 0 {
+		return "", false
+	}
+	return doc.Profiles[0].Commandline, true
 }
 
 // findPowerShellBootstrap locates config/powershell/bootstrap.ps1 from SourceDir, SelfPath
@@ -490,7 +559,8 @@ func (e *engine) windowsTerminal(ctx context.Context, m umbra.WindowsManifest, r
 	var err error
 	var fragPath string
 	if rep.Distro == "powershell" {
-		data, err = winsys.Fragment(rep.Distro, m.Theme, font.Face)
+		policy, _ := e.scriptPolicy(ctx) // unknown: the plain command line
+		data, err = winsys.PowerShellFragment(m.Theme, font.Face, policy)
 	} else {
 		guids := winsys.DiscoverWSLProfileGUIDs(lad, e.probe.Getenv("ProgramData"), rep.Distro)
 		data, err = winsys.FragmentWithGUIDs(rep.Distro, "", m.Theme, font.Face, guids)

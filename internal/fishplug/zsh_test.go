@@ -47,9 +47,9 @@ func TestInstallZshHappyPathAndOrder(t *testing.T) {
 		{
 			repo: "mattmc3/antidote", ref: "v2.4.0",
 			files: map[string]string{
-				"antidote-2.4.0/antidote.zsh":       "# antidote\n",
-				"antidote-2.4.0/.github/ci.yml":     "skip: true\n",
-				"antidote-2.4.0/.gitattributes":     "skip\n",
+				"antidote-2.4.0/antidote.zsh":   "# antidote\n",
+				"antidote-2.4.0/.github/ci.yml": "skip: true\n",
+				"antidote-2.4.0/.gitattributes": "skip\n",
 			},
 		},
 		{

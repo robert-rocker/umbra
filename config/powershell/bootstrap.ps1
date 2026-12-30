@@ -59,6 +59,19 @@ function Add-Summary([string]$Area, [string]$Item, [string]$Status, [string]$Det
     })
 }
 
+# What a new pwsh window starts with, the strongest scope first. Process is left out: it only holds
+# the flag this script was started with.
+function Get-NewWindowPolicy {
+    $set = @{}
+    foreach ($row in (Get-ExecutionPolicy -List)) { $set[[string]$row.Scope] = [string]$row.ExecutionPolicy }
+    foreach ($scope in 'MachinePolicy', 'UserPolicy', 'CurrentUser', 'LocalMachine') {
+        if ($set[$scope] -and $set[$scope] -ne 'Undefined') {
+            return [pscustomobject]@{ Policy = $set[$scope]; Scope = $scope; IsGroupPolicy = $scope -in 'MachinePolicy', 'UserPolicy' }
+        }
+    }
+    return [pscustomobject]@{ Policy = 'Restricted'; Scope = 'default'; IsGroupPolicy = $false }
+}
+
 function Refresh-SessionPath {
     $machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine')
     $userPath    = [Environment]::GetEnvironmentVariable('Path', 'User')
@@ -283,9 +296,20 @@ if (-not $CacheOnly) {
                 'zen' {
 @'
 format = """
-$directory$git_branch$git_status
-$character"""
-right_format = """$cmd_duration"""
+$username$hostname$directory$git_branch$git_state$git_status$cmd_duration
+$python$character"""
+right_format = ""
+
+[username]
+style_user = "ash"
+style_root = "error"
+show_always = false
+format = "[$user]($style) "
+
+[hostname]
+ssh_only = true
+style = "ash"
+format = "[@$hostname]($style) "
 
 [character]
 success_symbol = "[❯](bold ultraviolet)"
@@ -294,8 +318,10 @@ vimcmd_symbol = "[❮](bold ion)"
 
 [directory]
 style = "bold starlight"
+read_only = " ro"
 read_only_style = "error"
 truncation_length = 3
+truncation_symbol = "…/"
 format = "[$path]($style)[$read_only]($read_only_style) "
 
 [git_branch]
@@ -303,24 +329,33 @@ style = "ash"
 symbol = ""
 format = "[$branch]($style) "
 
-[git_status]
+[git_state]
 style = "corona"
-conflicted = "*"
+format = '([$state( $progress_current/$progress_total)]($style) )'
+
+# One * for any change: the zero-width values only say that there is one.
+[git_status]
+style = "ion"
+conflicted = "\u200B"
+untracked = "\u200B"
+modified = "\u200B"
+staged = "\u200B"
+renamed = "\u200B"
+deleted = "\u200B"
+stashed = ""
 ahead = "⇡"
 behind = "⇣"
 diverged = "⇕"
-untracked = "*"
-stashed = ""
-modified = "*"
-staged = "*"
-renamed = "*"
-deleted = "*"
-format = "([$all_status]($style) )"
+format = '([(*$conflicted$untracked$modified$staged$renamed$deleted)$ahead_behind]($style) )'
 
 [cmd_duration]
-style = "ash"
+style = "corona"
 min_time = 2000
-format = "[$duration]($style)"
+format = "[$duration]($style) "
+
+[python]
+style = "ash"
+format = '([\($virtualenv\) ]($style))'
 '@
                 }
                 'capsule' {
@@ -581,20 +616,23 @@ $starshipPalettes
     # ========================================================================
     # 4. Windows Terminal Fragment + Minimal Defaults Patch
     # ========================================================================
+    $WindowPolicy = Get-NewWindowPolicy
     $wtFragSrc = Join-Path $RepoRoot 'themes\terminals\windows-terminal\umbra-powershell.fragment.json'
     $wtFragDir = Join-Path $env:LOCALAPPDATA 'Microsoft\Windows Terminal\Fragments\Umbra'
     $wtFragDst = Join-Path $wtFragDir 'umbra-powershell.json'
     if (Test-Path -LiteralPath $wtFragSrc) {
-        $fragNeedsCopy = $true
-        if (Test-Path -LiteralPath $wtFragDst) {
-            $fragNeedsCopy = ((Get-FileHash -Algorithm SHA256 -LiteralPath $wtFragSrc).Hash -ne (Get-FileHash -Algorithm SHA256 -LiteralPath $wtFragDst).Hash)
+        # Where scripts are off by default, the Umbra profile asks for RemoteSigned itself. A Group
+        # Policy would ignore that, and AllSigned is a choice someone made.
+        $wtFragText = [System.IO.File]::ReadAllText($wtFragSrc)
+        if ($WindowPolicy.Policy -eq 'Restricted' -and -not $WindowPolicy.IsGroupPolicy) {
+            $wtFragText = $wtFragText.Replace('"pwsh.exe -NoLogo"', '"pwsh.exe -NoLogo -ExecutionPolicy RemoteSigned"')
         }
-        if (-not $fragNeedsCopy) {
+        if ((Test-Path -LiteralPath $wtFragDst) -and [System.IO.File]::ReadAllText($wtFragDst) -ceq $wtFragText) {
             Add-Summary 'wt' 'fragment' 'ok' $wtFragDst
         } elseif ($PSCmdlet.ShouldProcess($wtFragDst, 'Deploy Windows Terminal fragment')) {
             New-Item -ItemType Directory -Path $wtFragDir -Force | Out-Null
             Backup-HostFile $wtFragDst $BackupDir 'umbra-powershell.fragment.json'
-            Copy-Item -LiteralPath $wtFragSrc -Destination $wtFragDst -Force
+            Set-Content -LiteralPath $wtFragDst -Value $wtFragText -Encoding utf8NoBOM -NoNewline
             Add-Summary 'wt' 'fragment' 'updated' $wtFragDst
         } else {
             Add-Summary 'wt' 'fragment' 'whatif' "would copy to $wtFragDst"
@@ -682,7 +720,11 @@ $starshipPalettes
         }
     }
 
-    if ($profileOk) {
+    $policyBlocks = $WindowPolicy.Policy -in 'Restricted', 'AllSigned'
+    if ($policyBlocks -and $WindowPolicy.IsGroupPolicy) {
+        # Linked, it would print an error in every new window. One that is there stays.
+        Add-Summary 'profile' '$PROFILE' 'blocked' "Group Policy $($WindowPolicy.Scope)=$($WindowPolicy.Policy)"
+    } elseif ($profileOk) {
         $modeLabel = if ($devMode) { 'symlink' } else { 'dot-source stub' }
         Add-Summary 'profile' '$PROFILE' 'ok' "$modeLabel -> $LoaderPath"
     } elseif ($PSCmdlet.ShouldProcess($ProfilePath, "Link `$PROFILE to $LoaderPath")) {
@@ -944,4 +986,17 @@ $sudoRow = $Summary | Where-Object { $_.Area -eq 'elevation' -and $_.Status -eq 
 if ($sudoRow) {
     Write-Host "Tip: Built-in Windows 11 sudo lets you run elevated commands inline without switching windows." -ForegroundColor Yellow
     Write-Host "     Enable it once via: Settings -> System -> For developers -> Enable sudo -> Inline" -ForegroundColor Yellow
+}
+$policyRow = $Summary | Where-Object { $_.Area -eq 'profile' -and $_.Status -eq 'blocked' }
+if ($policyRow) {
+    Write-Host "Notice: $($policyRow.Detail) stops unsigned scripts, so PowerShell 7 can't load Umbra's profile." -ForegroundColor Yellow
+    Write-Host "        Ask your IT team to allow RemoteSigned for PowerShell 7, or use Umbra in WSL, which is not affected." -ForegroundColor Yellow
+    if ($profileOk) { Write-Host "        Until then, delete $ProfilePath to stop the error in new windows." -ForegroundColor Yellow }
+} elseif ($policyBlocks) {
+    Write-Host "Notice: the execution policy here is $($WindowPolicy.Policy) ($($WindowPolicy.Scope)), so a plain pwsh window can't load Umbra's profile." -ForegroundColor Yellow
+    if ($WindowPolicy.Policy -eq 'Restricted') {
+        Write-Host "        Use the 'Umbra' PowerShell 7 profile in Windows Terminal, or start: pwsh -ExecutionPolicy RemoteSigned" -ForegroundColor Yellow
+    } else {
+        Write-Host "        Sign the profile, or start: pwsh -ExecutionPolicy RemoteSigned" -ForegroundColor Yellow
+    }
 }
