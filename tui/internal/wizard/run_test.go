@@ -494,38 +494,74 @@ func TestThemePreselectedFromFlag(t *testing.T) {
 	}
 }
 
-func TestIsGHLoginCommandAndExec(t *testing.T) {
-	if !isGHLoginCommand([]string{"gh", "auth", "login", "--web"}) {
+func TestInteractiveLoginCommandAndExec(t *testing.T) {
+	if !isInteractiveLoginCommand("gh", []string{"gh", "auth", "login", "--web"}) {
 		t.Fatal("expected gh auth login to match")
 	}
-	if !isGHLoginCommand([]string{"runuser", "-u", "tester", "--", "gh", "auth", "login", "--web"}) {
+	if !isInteractiveLoginCommand("gh", []string{"runuser", "-u", "tester", "--", "gh", "auth", "login", "--web"}) {
 		t.Fatal("expected wrapped gh auth login to match")
 	}
-	if isGHLoginCommand([]string{"sh", "-c", "kill -INT $PPID"}) {
-		t.Fatal("sh command must not match isGHLoginCommand")
+	if !isInteractiveLoginCommand("claude", []string{"runuser", "-u", "tester", "--", "claude", "auth", "login"}) {
+		t.Fatal("expected wrapped claude auth login to match")
+	}
+	if !isInteractiveLoginCommand("copilot", []string{"runuser", "-u", "tester", "--", "copilot", "login"}) {
+		t.Fatal("expected wrapped copilot login to match")
+	}
+	if !isInteractiveLoginCommand("opencode", []string{"opencode", "auth", "login"}) {
+		t.Fatal("expected opencode auth login to match")
+	}
+	if isInteractiveLoginCommand("gh", []string{"sh", "-c", "kill -INT $PPID"}) {
+		t.Fatal("sh command must not match isInteractiveLoginCommand")
 	}
 
-	// Declining stops immediately without invoking gh.
-	var calls [][]string
-	skip := &ghLoginExec{
-		argv:   []string{"gh", "auth", "login", "--web", "--git-protocol", "https"},
-		stdin:  strings.NewReader("n\n"),
+	// Declining stops immediately without invoking any tool (gh, claude, copilot).
+	for _, tc := range []struct {
+		id   string
+		argv []string
+	}{
+		{"gh", []string{"gh", "auth", "login", "--web", "--git-protocol", "https"}},
+		{"claude", []string{"claude", "auth", "login"}},
+		{"copilot", []string{"copilot", "login"}},
+	} {
+		var calls [][]string
+		skip := &interactiveLoginExec{
+			id:     tc.id,
+			argv:   tc.argv,
+			stdin:  strings.NewReader("n\n"),
+			stdout: io.Discard,
+			stderr: io.Discard,
+			runCmd: func(argv []string, _ io.Reader, _, _ io.Writer) error {
+				calls = append(calls, argv)
+				return nil
+			},
+		}
+		if err := skip.Run(); err == nil || !strings.Contains(err.Error(), "skipped") {
+			t.Fatalf("%s skip err = %v, want skipped error", tc.id, err)
+		}
+		if len(calls) != 0 {
+			t.Fatalf("%s skip ran commands: %v", tc.id, calls)
+		}
+	}
+
+	// Ctrl+C (exit status 130) mid-login returns a clean skipped error.
+	cancelCopilot := &interactiveLoginExec{
+		id:     "copilot",
+		argv:   []string{"runuser", "-u", "tester", "--", "copilot", "login"},
+		stdin:  strings.NewReader("y\n"),
 		stdout: io.Discard,
 		stderr: io.Discard,
-		runCmd: func(argv []string, _ io.Reader, _, _ io.Writer) error {
-			calls = append(calls, argv)
-			return nil
+		runCmd: func(_ []string, _ io.Reader, _, _ io.Writer) error {
+			return errors.New("exit status 130")
 		},
 	}
-	if err := skip.Run(); err == nil || !strings.Contains(err.Error(), "skipped") {
-		t.Fatalf("skip err = %v, want skipped error", err)
-	}
-	if len(calls) != 0 {
-		t.Fatalf("skip ran commands: %v", calls)
+	if err := cancelCopilot.Run(); err == nil || !strings.Contains(err.Error(), "skipped") {
+		t.Fatalf("copilot Ctrl+C err = %v, want skipped error", err)
 	}
 
-	// Confirming preserves runuser prefix, strips --git-protocol, and calls setup-git after login.
-	confirm := &ghLoginExec{
+	// Confirming gh preserves runuser prefix, strips --git-protocol, and calls setup-git after login.
+	var calls [][]string
+	confirm := &interactiveLoginExec{
+		id:     "gh",
 		argv:   []string{"runuser", "-u", "tester", "--", "gh", "auth", "login", "--web", "--git-protocol", "https"},
 		stdin:  strings.NewReader("y\n"),
 		stdout: io.Discard,
@@ -544,7 +580,7 @@ func TestIsGHLoginCommandAndExec(t *testing.T) {
 	if slices.Contains(calls[0], "--git-protocol") {
 		t.Fatalf("login call must drop --git-protocol: %v", calls[0])
 	}
-	if !slices.Equal(calls[0][:4], []string{"runuser", "-u", "tester", "--"}) || !slices.Equal(calls[0][len(calls[0])-5:], []string{"gh", "auth", "login", "--hostname", "github.com"}) && !slices.Equal(calls[0][len(calls[0])-6:], []string{"gh", "auth", "login", "--hostname", "github.com", "--web"}) {
+	if !slices.Equal(calls[0][:4], []string{"runuser", "-u", "tester", "--"}) || !slices.Equal(calls[0][len(calls[0])-6:], []string{"gh", "auth", "login", "--hostname", "github.com", "--web"}) {
 		t.Fatalf("unexpected login argv: %v", calls[0])
 	}
 	wantSetup := []string{"runuser", "-u", "tester", "--", "gh", "auth", "setup-git", "--hostname", "github.com"}

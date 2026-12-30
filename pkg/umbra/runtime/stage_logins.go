@@ -195,7 +195,7 @@ func (r *stageRun) fetchPrivateSources(ctx context.Context, sources []umbra.MDSo
 	}
 	for _, f := range todo {
 		s, args := f.src, f.args
-		if aiDir == "" || (!r.cmds().LookPath("python3") && !r.cmds().LookPath("uv")) {
+		if aiDir == "" || (!r.cmds().LookPath("python3") && r.uvBin() == "") {
 			pend(s.Source, "cannot be merged: the AI-Standard's setup tool is not available")
 			continue
 		}

@@ -175,15 +175,36 @@ func wheelActive(path string) bool {
 	return false
 }
 
-// writeSudoers writes a sudoers drop-in, mode 0440. When visudo exists the file is checked
-// before it takes effect: it is written under a name sudo ignores (it has a dot), checked, then
-// renamed. A failed check removes it.
+// writeSudoers writes a sudoers drop-in, mode 0440. When visudo exists the content is checked
+// in a temporary file outside sudoers.d before anything is placed in the drop-in directory.
 func writeSudoers(ctx context.Context, r providers.Runner, path, content string) error {
+	if r.LookPath("visudo") {
+		chk, err := os.CreateTemp("", "umbra-sudoers-*")
+		if err != nil {
+			return err
+		}
+		chkPath := chk.Name()
+		defer func() { _ = os.Remove(chkPath) }()
+		if _, err := chk.WriteString(content); err != nil {
+			_ = chk.Close()
+			return err
+		}
+		if err := chk.Close(); err != nil {
+			return err
+		}
+		if err := os.Chmod(chkPath, 0o440); err != nil {
+			return err
+		}
+		if _, err := r.Run(ctx, "visudo", "-cf", chkPath); err != nil {
+			return fmt.Errorf("%s does not pass visudo: %w", filepath.Base(path), err)
+		}
+	}
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return err
 	}
-	tmp := filepath.Join(dir, "."+filepath.Base(path)+".tmp")
+	tmp := filepath.Join(dir, "."+filepath.Base(path)+".new")
+	_ = os.Remove(tmp)
 	if err := os.WriteFile(tmp, []byte(content), 0o440); err != nil {
 		_ = os.Remove(tmp)
 		return err
@@ -192,15 +213,17 @@ func writeSudoers(ctx context.Context, r providers.Runner, path, content string)
 		_ = os.Remove(tmp)
 		return err
 	}
-	if r.LookPath("visudo") {
-		if _, err := r.Run(ctx, "visudo", "-cf", tmp); err != nil {
-			_ = os.Remove(tmp)
-			return fmt.Errorf("%s does not pass visudo: %w", filepath.Base(path), err)
-		}
-	}
 	if err := os.Rename(tmp, path); err != nil {
 		_ = os.Remove(tmp)
-		return err
+		// Fallback for filesystems/environments where renaming a 0440 drop-in fails after visudo passed.
+		_ = os.Remove(path)
+		if werr := os.WriteFile(path, []byte(content), 0o440); werr != nil {
+			return err
+		}
+		if cerr := os.Chmod(path, 0o440); cerr != nil {
+			_ = os.Remove(path)
+			return cerr
+		}
 	}
 	return nil
 }

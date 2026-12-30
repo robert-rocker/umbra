@@ -338,7 +338,7 @@
     },
     {
       "id": "claude",
-      "mise_pkg": "npm:@anthropic-ai/claude-code",
+      "mise_pkg": "claude",
       "component": "ai",
       "category": "ai",
       "profiles": ["default", "full"],

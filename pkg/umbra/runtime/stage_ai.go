@@ -76,7 +76,7 @@ func (r *stageRun) aiStage(ctx context.Context) stages.Outcome {
 	if r.e.opts.AIDir == "" {
 		return fail(fmt.Errorf("the AI-Standard is not set up: there is no AI directory (see the pending entry about it)"))
 	}
-	if !r.cmds().LookPath("python3") && !r.cmds().LookPath("uv") {
+	if !r.cmds().LookPath("python3") && r.uvBin() == "" {
 		return fail(fmt.Errorf("neither python3 nor uv is on the PATH: the AI-Standard's setup tool needs one"))
 	}
 
@@ -138,9 +138,9 @@ func (r *stageRun) runAIPython(ctx context.Context, aiDir string, scriptArgs ...
 		args := append([]string{"-I", script}, scriptArgs...)
 		return r.cmds().Run(ctx, "python3", args...)
 	}
-	if r.cmds().LookPath("uv") {
+	if uv := r.uvBin(); uv != "" {
 		args := append([]string{"run", "--no-project", "--directory", aiDir, "python", "-I", script}, scriptArgs...)
-		return r.cmds().Run(ctx, "uv", args...)
+		return r.cmds().Run(ctx, uv, args...)
 	}
 	return "", fmt.Errorf("neither python3 nor uv is on the PATH")
 }
