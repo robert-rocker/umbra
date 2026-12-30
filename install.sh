@@ -75,9 +75,11 @@ trap 'rm -rf "$tmp"' EXIT
 
 if [ -z "${UMBRA_RELEASE_URL:-}" ] && [ "$VERSION" = "latest" ]; then
   if ! curl -fsL "${base_url}/checksums.txt" -o "${tmp}/checksums.txt" 2>/dev/null; then
-    tag="$(curl -fsSL -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/${REPO}/releases?per_page=1" \
-      | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
-    [ -n "$tag" ] || { echo "umbra: could not resolve latest release for ${REPO}" >&2; exit 1; }
+    # `latest` skips pre-releases and may point at a release without assets: take the newest
+    # release (pre-releases included) that actually publishes checksums.txt.
+    tag="$(curl -fsSL -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/${REPO}/releases?per_page=30" \
+      | sed -n 's#.*"browser_download_url"[[:space:]]*:[[:space:]]*"[^"]*/releases/download/\([^"/]*\)/checksums\.txt".*#\1#p' | head -n 1)"
+    [ -n "$tag" ] || { echo "umbra: no release of ${REPO} publishes checksums.txt" >&2; exit 1; }
     base_url="https://github.com/${REPO}/releases/download/${tag}"
     curl -fsSL "${base_url}/checksums.txt" -o "${tmp}/checksums.txt"
   fi
