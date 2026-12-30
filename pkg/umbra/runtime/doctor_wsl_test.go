@@ -56,9 +56,9 @@ func TestWindowsDoctorFailsWhenDistroNotRestarted(t *testing.T) {
 	dr := &doctorRunner{fn: func(_ string, args ...string) (string, error) {
 		switch {
 		case slices.Contains(args, "/etc/wsl.conf"):
-			return "[boot]\nsystemd=true\n\n[user]\ndefault=rocker\n", nil
+			return "[boot]\nsystemd=true\n\n[user]\ndefault=tester\n", nil
 		case slices.Contains(args, "getent"):
-			return "rocker:x:1000:1000::/home/rocker:/usr/bin/fish\n", nil
+			return "tester:x:1000:1000::/home/tester:/usr/bin/fish\n", nil
 		case slices.Contains(args, "id -un"):
 			return "root\n", nil
 		}
@@ -94,7 +94,7 @@ func TestWindowsDoctorPassesForAllShellsAfterRestart(t *testing.T) {
 			state := filepath.Join(tmp, "state")
 			saveWinDistro(t, state, "archlinux")
 
-			frag, err := winsys.FragmentWithUser("archlinux", "rocker", umbra.ThemeUmbra, "JetBrainsMono Nerd Font")
+			frag, err := winsys.FragmentWithUser("archlinux", "tester", umbra.ThemeUmbra, "JetBrainsMono Nerd Font")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -106,13 +106,13 @@ func TestWindowsDoctorPassesForAllShellsAfterRestart(t *testing.T) {
 			dr := &doctorRunner{fn: func(_ string, args ...string) (string, error) {
 				switch {
 				case slices.Contains(args, "/etc/wsl.conf"):
-					return "[boot]\nsystemd=true\n\n[user]\ndefault=rocker\n", nil
+					return "[boot]\nsystemd=true\n\n[user]\ndefault=tester\n", nil
 				case slices.Contains(args, "getent"):
-					return "rocker:x:1000:1000::/home/rocker:" + shellPath + "\n", nil
+					return "tester:x:1000:1000::/home/tester:" + shellPath + "\n", nil
 				case slices.Contains(args, "id -un"):
-					return "rocker\n", nil
+					return "tester\n", nil
 				case slices.Contains(args, "-lic"):
-					return "USER=rocker\nSHELL=" + shellPath + "\nSTARSHIP_CFG=ok\n", nil
+					return "USER=tester\nSHELL=" + shellPath + "\nSTARSHIP_CFG=ok\n", nil
 				}
 				return "", nil
 			}}
@@ -166,13 +166,13 @@ func TestWindowsDoctorReportsMissingToolsAndStarshipConfig(t *testing.T) {
 	dr := &doctorRunner{fn: func(_ string, args ...string) (string, error) {
 		switch {
 		case slices.Contains(args, "/etc/wsl.conf"):
-			return "[user]\ndefault=rocker\n", nil
+			return "[user]\ndefault=tester\n", nil
 		case slices.Contains(args, "getent"):
-			return "rocker:x:1000:1000::/home/rocker:/usr/bin/fish\n", nil
+			return "tester:x:1000:1000::/home/tester:/usr/bin/fish\n", nil
 		case slices.Contains(args, "id -un"):
-			return "rocker\n", nil
+			return "tester\n", nil
 		case slices.Contains(args, "-lic"):
-			return "USER=rocker\nSHELL=/usr/bin/bash\nMISSING=bat\nMISSING=nvim\nSTARSHIP_CFG=missing\n", nil
+			return "USER=tester\nSHELL=/usr/bin/bash\nMISSING=bat\nMISSING=nvim\nSTARSHIP_CFG=missing\n", nil
 		}
 		return "", nil
 	}}

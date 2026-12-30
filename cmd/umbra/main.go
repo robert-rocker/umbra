@@ -53,7 +53,17 @@ func run(args []string, stdout, stderr io.Writer, newEng engineFactory) int {
 	case "mode":
 		return runMode(args[1:], stdout, stderr, newEng)
 	case "theme":
-		return runTheme(args[1:], stdout, stderr)
+		return runTheme(args[1:], stdout, stderr, newEng)
+	case "prompt":
+		return runPrompt(args[1:], stdout, stderr, newEng)
+	case "cheat":
+		return runCheat(args[1:], stdout, stderr, newEng)
+	case "tool":
+		return runTool(args[1:], stdout, stderr, newEng)
+	case "clean":
+		return runClean(args[1:], stdout, stderr, newEng)
+	case "update":
+		return runUpdate(args[1:], stdout, stderr, newEng)
 	case "ai":
 		return runAI(args[1:], stderr)
 	case "orchestrator":
@@ -455,7 +465,12 @@ func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "  umbra doctor    [--skip-tools] [--json]")
 	fmt.Fprintln(w, "  umbra ai        <setup|init|profile|route|status|...>  (the AI-Standard tool; `umbra ai help`)")
 	fmt.Fprintln(w, "  umbra orchestrator <check|scout|worker|ui|...>  (the Orchestrator, run with uv; `umbra orchestrator --help`)")
-	fmt.Fprintln(w, "  umbra theme     <build|check|contrast|drift|validate|verify> [--root dir] [--json]")
+	fmt.Fprintln(w, "  umbra theme     <set|build|check|contrast|drift|validate|verify> [--root dir] [--json]")
+	fmt.Fprintln(w, "  umbra prompt    <list|set eclipse|zen|capsule|orbit> [--json]")
+	fmt.Fprintln(w, "  umbra cheat     [query] [--online] [--insert] [--category c] [--json]")
+	fmt.Fprintln(w, "  umbra tool      <list|info|add|remove> [id...] [--dry-run] [--json]")
+	fmt.Fprintln(w, "  umbra update    [--self] [--tools] [--latest] [--check] [--dry-run] [--json]")
+	fmt.Fprintln(w, "  umbra clean     [--cache] [--dry-run] [--json]")
 	fmt.Fprintln(w, "  umbra completion zsh|fish")
 	fmt.Fprintln(w, "  umbra version   [--json]")
 	fmt.Fprintln(w, "  umbra help      [command]")

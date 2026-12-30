@@ -1068,3 +1068,94 @@ func (m *Model) checkSlowWarning(now time.Time) {
 		}
 	}
 }
+
+// ---- Prompt preview side panel (3 realistic terminal states) ----
+
+func (m Model) renderPromptSide(st palette.Styles, innerW, innerH int) []string {
+	opts := m.prompts()
+	style := umbra.PromptEclipse
+	if m.promptIdx >= 0 && m.promptIdx < len(opts) {
+		style = opts[m.promptIdx]
+	}
+	pad := st.SurfaceBg.Render("  ")
+	modeLabel := string(m.mode())
+	if modeLabel == "" {
+		modeLabel = "personal"
+	}
+
+	uv := st.Style("accent", "surface", true)
+	plasma := st.Style("accent2", "surface", true)
+	ion := st.Style("info", "surface", false)
+	warn := st.Style("warn", "surface", false)
+	errS := st.Style("error", "surface", true)
+	fg := st.Style("fg", "surface", true)
+	muted := st.Style("fgMuted", "surface", false)
+	pill := st.Normal
+	pillEdge := st.Muted
+	if st.Profile != palette.ProfileNone {
+		pill = lipgloss.NewStyle().Background(lipgloss.Color(st.Border)).Foreground(lipgloss.Color(st.Fg)).Bold(true)
+		pillEdge = lipgloss.NewStyle().Background(lipgloss.Color(st.Surface)).Foreground(lipgloss.Color(st.Border))
+	}
+
+	renderMock := func(dirty, failed bool, cmd string) []string {
+		switch style {
+		case umbra.PromptZen:
+			l1 := pad + fg.Render("~/dev/umbra") + muted.Render(" main")
+			if dirty {
+				l1 += warn.Render(" *")
+			}
+			ch := uv.Render("❯")
+			if failed {
+				ch = errS.Render("❯")
+			}
+			return []string{l1, pad + ch + st.SurfaceBg.Render(" ") + muted.Render(cmd)}
+		case umbra.PromptCapsule:
+			l1 := pad + pillEdge.Render("") + pill.Render(" ~/dev/umbra ") + pillEdge.Render("") +
+				st.SurfaceBg.Render(" ") + uv.Render(" main")
+			if dirty {
+				l1 += warn.Render(" !1 +2") + ion.Render(" go1.27") + muted.Render(" 2.4s")
+			}
+			ch := plasma.Render("❯")
+			if failed {
+				ch = errS.Render("❯")
+			}
+			return []string{l1, pad + ch + st.SurfaceBg.Render(" ") + muted.Render(cmd)}
+		case umbra.PromptOrbit:
+			l1 := pad + warn.Render("["+modeLabel+"] ") + fg.Render("~/dev/umbra") + uv.Render(" · main")
+			if dirty {
+				l1 += warn.Render(" !1 ↑1") + ion.Render(" · go1.27") + muted.Render(" 2.4s")
+			}
+			ch := plasma.Render(" ❯")
+			if failed {
+				ch = errS.Render(" ✗")
+			}
+			return []string{l1 + ch + st.SurfaceBg.Render(" ") + muted.Render(cmd)}
+		default: // eclipse (heavy ┏━ / ┗━)
+			l1 := pad + uv.Render("┏━ ") + fg.Render("~/dev/umbra") + uv.Render(" main")
+			if dirty {
+				l1 += warn.Render(" !1 +2") + ion.Render(" go1.27") + muted.Render("  2.4s")
+			}
+			ch := plasma.Render("➜")
+			if failed {
+				ch = errS.Render("✗")
+			}
+			return []string{l1, pad + uv.Render("┗━ ") + ch + st.SurfaceBg.Render(" ") + muted.Render(cmd)}
+		}
+	}
+
+	lines := []string{
+		pad + st.Title.Render("PROMPT // "+strings.ToUpper(string(style))),
+		pad + muted.Render("Theme: "+string(themeOptions[m.themeIdx])+"  ·  press t to switch"),
+		"",
+		pad + muted.Render("Clean repo"),
+	}
+	lines = append(lines, renderMock(false, false, "git status")...)
+	lines = append(lines, "", pad+muted.Render("Dirty repo · runtimes · duration"))
+	lines = append(lines, renderMock(true, false, "go test ./...")...)
+	lines = append(lines, "", pad+muted.Render("Non-zero exit"))
+	lines = append(lines, renderMock(false, true, "umbra doctor")...)
+	if style == umbra.PromptCapsule {
+		lines = append(lines, "", pad+muted.Render("Uses Nerd Font glyphs (installed by Umbra)."))
+	}
+	return verticalCenter(lines, innerH)
+}

@@ -88,6 +88,20 @@ func BuildPlan(env umbra.Environment, sel umbra.Selection, bundle Bundle) (umbra
 				continue
 			}
 
+			if pkg.ID == "build-tools" && sel.Tools != nil && !needsNativeBuildTools(bundle.Tools, sel.Tools, env.PackageManager) {
+				plan.Actions = append(plan.Actions, umbra.Action{
+					ID:        "pkg:" + pkg.ID,
+					Kind:      umbra.ActionSkip,
+					Component: pkg.Component,
+					Provider:  env.PackageManager,
+					Target:    pkgName,
+					Summary:   pkg.Description,
+					Reason:    "no selected tool requires native build tools",
+					NoOp:      true,
+				})
+				continue
+			}
+
 			installed := pkg.Command != "" && hasAnyTool(env.Tools, pkg.Command)
 			act := umbra.Action{
 				ID:        fmt.Sprintf("pkg:%s:%s", env.PackageManager, pkg.ID),
@@ -368,4 +382,18 @@ func reasonIf(cond bool, msg string) string {
 		return msg
 	}
 	return ""
+}
+
+func needsNativeBuildTools(cat ToolCatalog, ids []string, pm string) bool {
+	if pm == "" {
+		return false
+	}
+	for _, id := range ids {
+		for _, t := range cat.Tools {
+			if t.ID == id && t.Native[pm] != "" {
+				return true
+			}
+		}
+	}
+	return false
 }

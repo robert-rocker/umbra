@@ -109,6 +109,8 @@ func (m Model) panelTitle() string {
 		return "TOOLS"
 	case ScreenTheme:
 		return "THEME"
+	case ScreenPrompt:
+		return "PROMPT"
 	case ScreenAITools:
 		return "AI TOOLS"
 	case ScreenAISources:
@@ -196,6 +198,8 @@ func screenChip(s Screen) string {
 		return "Tools"
 	case ScreenTheme:
 		return "Theme"
+	case ScreenPrompt:
+		return "Prompt"
 	case ScreenAITools:
 		return "AI"
 	case ScreenAISources:
@@ -808,6 +812,8 @@ func (m Model) renderSidePanel(st palette.Styles, lay Layout) []string {
 		return m.renderDistroNameSide(st, innerW)
 	case ScreenTools:
 		return m.renderToolsDetailSide(st, innerW)
+	case ScreenPrompt:
+		return m.renderPromptSide(st, innerW, innerH)
 	case ScreenReview:
 		return m.renderReviewSide(st, innerW, innerH, compact)
 	case ScreenHandoff:

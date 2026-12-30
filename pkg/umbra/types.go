@@ -89,6 +89,37 @@ func ParseThemeVariant(raw string) (ThemeVariant, error) {
 	}
 }
 
+// PromptStyle identifies an orthogonal Starship prompt layout (ADR 0069).
+type PromptStyle string
+
+const (
+	PromptEclipse PromptStyle = "eclipse"
+	PromptZen     PromptStyle = "zen"
+	PromptCapsule PromptStyle = "capsule"
+	PromptOrbit   PromptStyle = "orbit"
+)
+
+// AllPromptStyles lists the supported prompt styles in display order.
+func AllPromptStyles() []PromptStyle {
+	return []PromptStyle{PromptEclipse, PromptZen, PromptCapsule, PromptOrbit}
+}
+
+// ParsePromptStyle validates and normalizes a prompt style name; empty means PromptEclipse.
+func ParsePromptStyle(raw string) (PromptStyle, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", string(PromptEclipse):
+		return PromptEclipse, nil
+	case string(PromptZen):
+		return PromptZen, nil
+	case string(PromptCapsule):
+		return PromptCapsule, nil
+	case string(PromptOrbit):
+		return PromptOrbit, nil
+	default:
+		return "", fmt.Errorf("invalid prompt style %q: must be %q, %q, %q, or %q", raw, PromptEclipse, PromptZen, PromptCapsule, PromptOrbit)
+	}
+}
+
 // Profile is a named set of catalog tools to install: minimal ⊂ default ⊂ full (setup v2, D20).
 type Profile string
 
@@ -157,8 +188,8 @@ type StageResult struct {
 }
 
 // SetupManifestVersion is the manifest format this engine reads; a newer one is refused and
-// version 1 migrates on load.
-const SetupManifestVersion = 2
+// versions 1 and 2 migrate on load (ADR 0069).
+const SetupManifestVersion = 3
 
 // ShellName is a login shell setup can install and configure.
 type ShellName string
@@ -206,6 +237,7 @@ type SetupAgents struct {
 type SetupManifest struct {
 	Version int          `json:"version"`
 	Theme   ThemeVariant `json:"theme"`
+	Prompt  PromptStyle  `json:"prompt,omitempty"`
 	Lang    string       `json:"lang,omitempty"`
 	Profile Profile      `json:"profile"`
 	Tools   ToolDelta    `json:"tools"`
@@ -308,6 +340,7 @@ type SetupCatalog struct {
 	Tools    []CatalogTool `json:"tools"`
 	Profiles []Profile     `json:"profiles"`
 	Shells   []ShellName   `json:"shells"`
+	Prompts  []PromptStyle `json:"prompts,omitempty"`
 	AITools  []string      `json:"ai_tools"`
 }
 
@@ -411,6 +444,7 @@ func (e Environment) Supported() bool {
 type Selection struct {
 	Mode       Mode         `json:"mode"`
 	Theme      ThemeVariant `json:"theme"`
+	Prompt     PromptStyle  `json:"prompt,omitempty"`
 	Components []string     `json:"components,omitempty"`
 	Skip       []string     `json:"skip,omitempty"`
 	SkipTools  bool         `json:"skip_tools,omitempty"`
@@ -657,4 +691,131 @@ type Engine interface {
 	// WindowsSetup runs the Windows phases: it enables WSL (then stops for a restart), installs
 	// or reuses the distro and installs the terminal font and fragment.
 	WindowsSetup(m WindowsManifest, emit EventHandler) (WindowsReport, error)
+	// Cheats searches Umbra's offline cheatsheet index (curated catalog, mise tools, user markdown, and local tealdeer).
+	Cheats(opts CheatOptions) ([]CheatEntry, error)
+	// CheatLookup fetches a single cheatsheet entry offline, or via cheat.sh when online is explicitly true.
+	CheatLookup(ctx context.Context, query string, online bool) (CheatEntry, error)
+	// ListTools returns the catalog with selection, installation, and Mode-policy status.
+	ListTools() ([]ToolInfo, error)
+	// MutateTools adds and/or removes catalog tools in manifest.json and invokes mise.
+	MutateTools(add, remove []string, dryRun bool, emit EventHandler) (ToolMutationResult, error)
+	// Clean prunes unused mise installs, old setup logs, orphaned backups, and optionally caches.
+	Clean(opts CleanOptions) (CleanResult, error)
+	// UpdateTools updates mise tools (locked by default, floating when Latest is true), shell plugins, and tealdeer.
+	UpdateTools(ctx context.Context, opts UpdateOptions, emit EventHandler) (UpdateToolsResult, error)
 }
+
+// CheatCategory identifies a section of Umbra's Spotlight cheatsheet (ADR 0070).
+type CheatCategory string
+
+const (
+	CheatAll    CheatCategory = "all"
+	CheatUmbra  CheatCategory = "umbra"
+	CheatTools  CheatCategory = "tools"
+	CheatKeys   CheatCategory = "keys"
+	CheatTLDR   CheatCategory = "tldr"
+	CheatCustom CheatCategory = "custom"
+	CheatOnline CheatCategory = "online"
+)
+
+// ParseCheatCategory normalizes a cheatsheet category filter; empty means CheatAll.
+func ParseCheatCategory(raw string) (CheatCategory, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", string(CheatAll):
+		return CheatAll, nil
+	case string(CheatUmbra):
+		return CheatUmbra, nil
+	case string(CheatTools):
+		return CheatTools, nil
+	case string(CheatKeys):
+		return CheatKeys, nil
+	case string(CheatTLDR):
+		return CheatTLDR, nil
+	case string(CheatCustom):
+		return CheatCustom, nil
+	case string(CheatOnline):
+		return CheatOnline, nil
+	default:
+		return "", fmt.Errorf("invalid category %q: must be all, umbra, tools, keys, tldr, custom, or online", raw)
+	}
+}
+
+// CheatEntry is one searchable item in `umbra cheat` / `umbra-tui spotlight`.
+type CheatEntry struct {
+	ID       string        `json:"id"`
+	Title    string        `json:"title"`
+	Category CheatCategory `json:"category"`
+	Summary  string        `json:"summary"`
+	Command  string        `json:"command,omitempty"`
+	Body     string        `json:"body,omitempty"`
+	Tags     []string      `json:"tags,omitempty"`
+	Source   string        `json:"source,omitempty"`
+}
+
+// CheatOptions filters the offline cheatsheet index.
+type CheatOptions struct {
+	Query    string        `json:"query,omitempty"`
+	Category CheatCategory `json:"category,omitempty"`
+}
+
+// ToolInfo summarizes a catalog tool's state for `umbra tool list|info`.
+type ToolInfo struct {
+	ID             string   `json:"id"`
+	Component      string   `json:"component"`
+	MisePkg        string   `json:"mise_pkg"`
+	Command        string   `json:"command,omitempty"`
+	Description    string   `json:"description"`
+	WorkSafe       bool     `json:"work_safe"`
+	Selected       bool     `json:"selected"`
+	Installed      bool     `json:"installed"`
+	ProfileDefault bool     `json:"profile_default"`
+	DependsOn      []string `json:"depends_on,omitempty"`
+	BlockedReason  string   `json:"blocked_reason,omitempty"`
+}
+
+// ToolMutationResult reports the outcome of `umbra tool add|remove`.
+type ToolMutationResult struct {
+	Added       []string      `json:"added,omitempty"`
+	Removed     []string      `json:"removed,omitempty"`
+	Installed   []string      `json:"installed,omitempty"`
+	Uninstalled []string      `json:"uninstalled,omitempty"`
+	DryRun      bool          `json:"dry_run"`
+	Manifest    SetupManifest `json:"manifest"`
+}
+
+// CleanOptions configures `umbra clean`.
+type CleanOptions struct {
+	Cache  bool `json:"cache,omitempty"`
+	DryRun bool `json:"dry_run,omitempty"`
+}
+
+// CleanResult reports what `umbra clean` removed or would remove.
+type CleanResult struct {
+	DryRun         bool     `json:"dry_run"`
+	MisePruned     bool     `json:"mise_pruned"`
+	CacheCleared   bool     `json:"cache_cleared"`
+	LogsRemoved    []string `json:"logs_removed,omitempty"`
+	BackupsRemoved []string `json:"backups_removed,omitempty"`
+	BytesFreed     int64    `json:"bytes_freed"`
+}
+
+// UpdateOptions configures `umbra update --tools`.
+type UpdateOptions struct {
+	Tools  bool `json:"tools,omitempty"`
+	Latest bool `json:"latest,omitempty"`
+	Check  bool `json:"check,omitempty"`
+	DryRun bool `json:"dry_run,omitempty"`
+}
+
+// UpdateToolsResult reports the outcome of updating tools, shell plugins, and tealdeer.
+type UpdateToolsResult struct {
+	Mode         string   `json:"mode"`
+	CheckOnly    bool     `json:"check_only,omitempty"`
+	DryRun       bool     `json:"dry_run,omitempty"`
+	MiseUpdated  bool     `json:"mise_updated"`
+	ShellPlugins int      `json:"shell_plugins,omitempty"`
+	TLDRUpdated  bool     `json:"tldr_updated"`
+	Outdated     []string `json:"outdated,omitempty"`
+	Warnings     []string `json:"warnings,omitempty"`
+}
+

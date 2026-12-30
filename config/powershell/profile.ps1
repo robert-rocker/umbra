@@ -23,3 +23,14 @@ if (Get-Command starship -ErrorAction SilentlyContinue) {
 if (Get-Command zoxide -ErrorAction SilentlyContinue) {
     (& zoxide init powershell) | Out-String | Invoke-Expression
 }
+if ((Get-Command Set-PSReadLineKeyHandler -ErrorAction SilentlyContinue) -and (Get-Command umbra -ErrorAction SilentlyContinue)) {
+    foreach ($__umbraKey in @('Alt+/', 'Ctrl+/')) {
+        Set-PSReadLineKeyHandler -Chord $__umbraKey -BriefDescription 'Umbra Spotlight cheatsheet' -ScriptBlock {
+            $pick = & umbra cheat --insert
+            if ($pick) {
+                [Microsoft.PowerShell.PSConsoleReadLine]::Insert(($pick -join ' '))
+            }
+        }
+    }
+    Remove-Variable -Name __umbraKey -ErrorAction SilentlyContinue
+}

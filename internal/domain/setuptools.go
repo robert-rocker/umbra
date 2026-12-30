@@ -8,7 +8,7 @@ import (
 )
 
 // SetupDelta is the tool delta a manifest asks for: its tools, its ai.tools over the profile's
-// ai tools, and uv for the Orchestrator (which wins over a removal of uv).
+// ai tools, and uv for the Orchestrator or any selected AI tool (which wins over a removal of uv).
 func SetupDelta(cat []ToolSpec, m umbra.SetupManifest) (umbra.ToolDelta, error) {
 	for _, id := range m.AI.Tools {
 		i := slices.IndexFunc(cat, func(t ToolSpec) bool { return t.ID == id })
@@ -17,7 +17,26 @@ func SetupDelta(cat []ToolSpec, m umbra.SetupManifest) (umbra.ToolDelta, error) 
 		}
 	}
 	d := AIDelta(cat, m.Profile, m.Tools, m.AI.Tools)
-	if m.Agents.Orchestrator {
+	needUV := m.Agents.Orchestrator
+	if !needUV {
+		for _, t := range cat {
+			if t.Category != "ai" {
+				continue
+			}
+			selected := slices.Contains(t.Profiles, string(m.Profile))
+			if slices.Contains(d.Add, t.ID) {
+				selected = true
+			}
+			if slices.Contains(d.Remove, t.ID) {
+				selected = false
+			}
+			if selected {
+				needUV = true
+				break
+			}
+		}
+	}
+	if needUV {
 		d.Remove = slices.DeleteFunc(slices.Clone(d.Remove), func(id string) bool { return id == "uv" })
 		inProfile := slices.ContainsFunc(cat, func(t ToolSpec) bool {
 			return t.ID == "uv" && slices.Contains(t.Profiles, string(m.Profile))

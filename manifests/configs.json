@@ -71,6 +71,30 @@
       "description": "Zsh Umbra theme colors"
     },
     {
+      "id": "zsh-aliases",
+      "component": "zsh",
+      "source": "config/zsh/aliases.zsh",
+      "destinations": {
+        "linux": "~/.config/zsh/aliases.zsh",
+        "darwin": "~/.config/zsh/aliases.zsh"
+      },
+      "targets": ["linux-native", "wsl", "omarchy", "macos"],
+      "work_safe": true,
+      "description": "Zsh non-shadowing ergonomics and abbreviations"
+    },
+    {
+      "id": "zsh-hints",
+      "component": "zsh",
+      "source": "config/zsh/hints.zsh",
+      "destinations": {
+        "linux": "~/.config/zsh/hints.zsh",
+        "darwin": "~/.config/zsh/hints.zsh"
+      },
+      "targets": ["linux-native", "wsl", "omarchy", "macos"],
+      "work_safe": true,
+      "description": "Zsh carapace completions, live command hints, and Spotlight hotkey"
+    },
+    {
       "id": "zsh-plugins",
       "component": "zsh",
       "source": "config/zsh/plugins.zsh",
@@ -80,7 +104,7 @@
       },
       "targets": ["linux-native", "wsl", "omarchy", "macos"],
       "work_safe": true,
-      "description": "Zsh autosuggestions and syntax highlighting"
+      "description": "Zsh pinned Antidote plugin bundle"
     },
     {
       "id": "bash",
@@ -139,6 +163,40 @@
       },
       "work_safe": true,
       "description": "Fastfetch system summary configuration"
+    },
+    {
+      "id": "fish-colors",
+      "component": "fish",
+      "source": "themes/shell/colors.fish",
+      "destinations": {
+        "linux": "~/.config/fish/conf.d/colors.fish"
+      },
+      "targets": ["linux-native", "wsl", "omarchy"],
+      "work_safe": true,
+      "description": "Fish Umbra theme colors"
+    },
+    {
+      "id": "git-delta",
+      "component": "tools",
+      "source": "config/git/umbra.gitconfig",
+      "destinations": {
+        "default": "~/.config/umbra/git/delta.gitconfig",
+        "windows": "%USERPROFILE%\\.config\\umbra\\git\\delta.gitconfig"
+      },
+      "work_safe": true,
+      "description": "Git delta syntax-highlighted diff configuration"
+    },
+    {
+      "id": "btop-theme",
+      "component": "tools",
+      "source": "themes/btop/umbra.theme",
+      "destinations": {
+        "linux": "~/.config/btop/themes/umbra.theme",
+        "darwin": "~/.config/btop/themes/umbra.theme"
+      },
+      "targets": ["linux-native", "wsl", "omarchy", "macos"],
+      "work_safe": true,
+      "description": "btop Umbra color theme"
     }
   ]
 }

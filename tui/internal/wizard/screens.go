@@ -235,6 +235,49 @@ func (m Model) viewTheme(b *strings.Builder, st palette.Styles) {
 	}
 }
 
+// ---- Prompt ----
+
+func (m Model) prompts() []umbra.PromptStyle {
+	if len(m.cat.Prompts) > 0 {
+		return m.cat.Prompts
+	}
+	return promptOptions
+}
+
+func (m Model) updatePrompt(key string) (tea.Model, tea.Cmd) {
+	opts := m.prompts()
+	switch key {
+	case "up", "k", "down", "j":
+		m.promptIdx = moveCursor(key, m.promptIdx, len(opts))
+	case "enter":
+		m.man.Prompt = opts[m.promptIdx]
+		return m.nextWithTrans()
+	case "esc":
+		return m.backWithTrans()
+	}
+	return m, nil
+}
+
+func (m Model) viewPrompt(b *strings.Builder, st palette.Styles) {
+	b.WriteString(st.Title.Render(m.tr.PromptTitle) + "\n\n")
+	desc := map[umbra.PromptStyle]string{
+		umbra.PromptEclipse: m.tr.EclipseDesc,
+		umbra.PromptZen:     m.tr.ZenDesc,
+		umbra.PromptCapsule: m.tr.CapsuleDesc,
+		umbra.PromptOrbit:   m.tr.OrbitDesc,
+	}
+	for i, p := range m.prompts() {
+		label := string(p)
+		if p == umbra.PromptCapsule {
+			label += " (Nerd Font)"
+		}
+		m.writeOption(b, st, i == m.promptIdx, label, desc[p])
+	}
+	if m.width < 60 || m.height < 16 {
+		b.WriteString("\n" + st.Muted.Render(m.tr.HelpNav))
+	}
+}
+
 // ---- AI tools ----
 
 func (m Model) updateAITools(key string) (tea.Model, tea.Cmd) {

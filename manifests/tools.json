@@ -178,6 +178,11 @@
       "component": "lang",
       "category": "dev",
       "profiles": ["full"],
+      "native": {
+        "apt": "build-essential",
+        "pacman": "base-devel",
+        "dnf": "@development-tools"
+      },
       "command": "rustc",
       "work_safe": true,
       "description": "Rust toolchain",
@@ -228,6 +233,96 @@
       "work_safe": true,
       "description": "GitHub CLI",
       "description_es": "CLI de GitHub"
+    },
+    {
+      "id": "tealdeer",
+      "mise_pkg": "tealdeer",
+      "component": "tools",
+      "category": "prompt-shell",
+      "profiles": ["minimal", "default", "full"],
+      "command": "tldr",
+      "work_safe": true,
+      "description": "Fast offline tldr cheat sheets",
+      "description_es": "Hojas de referencia tldr rápidas y sin conexión"
+    },
+    {
+      "id": "delta",
+      "mise_pkg": "delta",
+      "component": "tools",
+      "targets": ["linux-native", "wsl", "omarchy", "windows"],
+      "category": "dev",
+      "profiles": ["minimal", "default", "full"],
+      "command": "delta",
+      "work_safe": true,
+      "description": "Syntax-highlighted Git diff pager",
+      "description_es": "Paginador de diffs de Git con resaltado de sintaxis"
+    },
+    {
+      "id": "carapace",
+      "mise_pkg": "aqua:carapace-sh/carapace-bin",
+      "component": "tools",
+      "category": "prompt-shell",
+      "profiles": ["minimal", "default", "full"],
+      "command": "carapace",
+      "work_safe": true,
+      "description": "Multi-shell completion engine with command descriptions",
+      "description_es": "Motor de autocompletado multi-shell con descripciones"
+    },
+    {
+      "id": "jq",
+      "mise_pkg": "jq",
+      "component": "tools",
+      "category": "dev",
+      "profiles": ["default", "full"],
+      "command": "jq",
+      "work_safe": true,
+      "description": "Command-line JSON processor",
+      "description_es": "Procesador de JSON para la línea de comandos"
+    },
+    {
+      "id": "yq",
+      "mise_pkg": "yq",
+      "component": "tools",
+      "category": "dev",
+      "profiles": ["default", "full"],
+      "command": "yq",
+      "work_safe": true,
+      "description": "Command-line YAML, JSON, and TOML processor",
+      "description_es": "Procesador de YAML, JSON y TOML para la línea de comandos"
+    },
+    {
+      "id": "btop",
+      "mise_pkg": "btop",
+      "component": "tools",
+      "category": "prompt-shell",
+      "profiles": ["default", "full"],
+      "command": "btop",
+      "targets": ["linux-native", "wsl", "omarchy"],
+      "work_safe": true,
+      "description": "Terminal resource monitor",
+      "description_es": "Monitor de recursos en la terminal"
+    },
+    {
+      "id": "glow",
+      "mise_pkg": "glow",
+      "component": "tools",
+      "category": "dev",
+      "profiles": ["default", "full"],
+      "command": "glow",
+      "work_safe": true,
+      "description": "Terminal Markdown renderer",
+      "description_es": "Visor de Markdown para la terminal"
+    },
+    {
+      "id": "dust",
+      "mise_pkg": "dust",
+      "component": "tools",
+      "category": "prompt-shell",
+      "profiles": ["full"],
+      "command": "dust",
+      "work_safe": true,
+      "description": "Visual disk usage analyzer",
+      "description_es": "Analizador visual de uso de disco"
     },
     {
       "id": "opencode",

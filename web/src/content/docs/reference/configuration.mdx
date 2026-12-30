@@ -19,8 +19,13 @@ Umbra v2 (ADR 0050) ships a zero-dependency cross-OS Go binary (`umbra`) for Lin
 | `umbra mode set` | `personal|work`, `--dry-run`, `--yes`, `--theme`, `--force`, `--skip-packages`, `--skip-tools`, `--json` | Show what a Mode change installs, writes, removes and leaves installed, then apply it after confirmation. |
 | `umbra uninstall` | `--state-dir`, `--json` | Remove all Umbra-managed files, restore original backups, and forget the Mode. |
 | `umbra doctor` | `--skip-tools`, `--json` | Inspect platform, package manager, `git`, `mise`, and work-mode policy compliance. |
-| `umbra theme` | `build`, `check`, `contrast`, `drift`, `validate`, `verify` | Compile `brand/tokens/umbra.json` and enforce WCAG AA contrast and zero color drift. |
-| `umbra-tui` | `--dry-run`, `--skip-packages`, `--skip-tools` | Bubble Tea v2 frontend (isolated in `tui/`). `umbra setup` opens it; `umbra-tui setup` asks every question, writes the manifest and runs the stages. |
+| `umbra theme` | `set <variant>`, `build`, `check`, `contrast`, `drift`, `validate`, `verify` | Switch the active palette live (`umbra`, `void`, or `lux`) or compile `brand/tokens/umbra.json` and enforce WCAG AA contrast and zero color drift. |
+| `umbra prompt` | `list`, `set <style>`, `--json` | List or switch Starship prompt layouts (`eclipse`, `zen`, `capsule`, `orbit`) across all three color palettes without re-running setup. |
+| `umbra cheat` | `[query]`, `--online`, `--insert`, `--category`, `--theme`, `--json` | Open the centered Spotlight cheatsheet modal offline (curated catalog, `mise` tools, custom Markdown, local `tealdeer`). Press `Ctrl+O` or pass `--online` for `cheat.sh`. |
+| `umbra tool` | `list`, `info <id>`, `add <id...>`, `remove <id...>`, `--dry-run`, `--json` | Inspect, add, or remove universal `mise` tools in `manifest.json` with Mode policy enforcement and cache refresh. |
+| `umbra update` | `--self`, `--tools`, `--latest`, `--check`, `--dry-run`, `--json` | Update Umbra binaries (SHA-256 verified), `mise` tools (`--locked` by default, `--latest` floating), pinned Fish/Zsh plugins, and `tealdeer` pages. |
+| `umbra clean` | `--cache`, `--dry-run`, `--json` | Prune unused `mise` installs, keep the 5 newest setup logs, remove unreferenced backup files, and optionally clear caches. |
+| `umbra-tui` | `setup`, `spotlight`, `--dry-run`, `--skip-packages`, `--skip-tools` | Bubble Tea v2 frontend (isolated in `tui/`). `umbra setup` opens the wizard; `umbra cheat` opens the Spotlight modal. |
 
 ## Modes
 
@@ -28,17 +33,17 @@ One Mode per environment (ADR 0055). The first `umbra apply --mode personal|work
 
 | Mode | Default components | Personal accounts | External MCP |
 |---|---|---|---|
-| `personal` | `base`, `fish`, `zsh`, `pwsh`, `prompt`, `editor`, `multiplexer`, `tools`, `lang`, `k8s`, `desktop`, `ai` | allowed | allowed |
-| `work` | `base`, `fish`, `zsh`, `pwsh`, `prompt`, `editor`, `multiplexer`, `tools`, `lang`, `k8s`, `desktop`, `ai` | blocked | blocked |
+| `personal` | `base`, `fish`, `zsh`, `bash`, `pwsh`, `prompt`, `editor`, `multiplexer`, `tools`, `lang`, `k8s`, `desktop`, `ai` | allowed | allowed |
+| `work` | `base`, `fish`, `zsh`, `bash`, `pwsh`, `prompt`, `editor`, `multiplexer`, `tools`, `lang`, `k8s`, `desktop`, `ai` | blocked | blocked |
 
 ## The setup manifest
 
-`umbra setup` reads `~/.config/umbra/manifest.json` (Windows: `%APPDATA%\umbra`), which `umbra-tui` writes. It is version 2, and a version 1 file still loads. Loading is strict: an unknown field is an error naming the file. It never holds the Mode, a password or a token.
+`umbra setup` reads `~/.config/umbra/manifest.json` (Windows: `%APPDATA%\umbra`), which `umbra-tui` writes. It is version 3, and version 1 and 2 files still load. Loading is strict: an unknown field is an error naming the file. It never holds the Mode, a password or a token.
 
 | Field | Meaning |
 |---|---|
-| `version` | `2` |
-| `theme`, `lang` | `umbra`, `void` or `lux`; an optional language code |
+| `version` | `3` |
+| `theme`, `prompt`, `lang` | `umbra`, `void` or `lux`; `eclipse`, `zen`, `capsule` or `orbit`; an optional language code |
 | `profile` | `minimal`, `default` or `full`: each includes the one before |
 | `tools` | `{"add":[…],"remove":[…]}`: tool ids to add to or remove from the profile |
 | `user` | `{"name":…,"create":true}`: the person the run is for; absent means whoever runs it |
@@ -77,6 +82,14 @@ Managed identically across Linux, WSL, macOS, and Windows via `manifests/mise.to
 | `helm` | `k8s` | `helm` | yes | Kubernetes package manager |
 | `k3d` | `k8s` | `k3d` | yes | Local k3s clusters in Docker |
 | `gh` | `tools` | `github-cli` | yes | GitHub CLI |
+| `tealdeer` | `tools` | `tealdeer` | yes | Fast offline tldr cheat sheets |
+| `delta` | `tools` | `delta` | yes | Syntax-highlighted Git diff pager |
+| `carapace` | `tools` | `aqua:carapace-sh/carapace-bin` | yes | Multi-shell completion engine with command descriptions |
+| `jq` | `tools` | `jq` | yes | Command-line JSON processor |
+| `yq` | `tools` | `yq` | yes | Command-line YAML, JSON, and TOML processor |
+| `btop` | `tools` | `btop` | yes | Terminal resource monitor |
+| `glow` | `tools` | `glow` | yes | Terminal Markdown renderer |
+| `dust` | `tools` | `dust` | yes | Visual disk usage analyzer |
 | `opencode` | `ai` | `npm:opencode-ai` | no (personal only) | Personal AI coding CLI (personal Mode only) |
 | `claude` | `ai` | `npm:@anthropic-ai/claude-code` | yes | Claude Code, Anthropic's coding agent in the terminal |
 | `copilot` | `ai` | `npm:@github/copilot` | yes | GitHub Copilot CLI, GitHub's coding agent in the terminal |
@@ -90,7 +103,17 @@ Deployed with a SHA-256 state ledger, automatic backups, Windows symlink-to-copy
 | `starship` | `prompt` | `config/starship/starship.toml` | Starship prompt configuration |
 | `fish` | `fish` | `config/fish/conf.d/umbra.fish` | Fish interactive configuration |
 | `zsh` | `zsh` | `config/zsh/zshrc` | Zsh interactive configuration |
+| `zsh-core` | `zsh` | `config/zsh/core.zsh` | Zsh history and completion defaults |
+| `zsh-fzf` | `zsh` | `config/zsh/fzf.zsh` | Zsh fzf key bindings and completion |
+| `zsh-colors` | `zsh` | `themes/shell/colors.zsh` | Zsh Umbra theme colors |
+| `zsh-aliases` | `zsh` | `config/zsh/aliases.zsh` | Zsh non-shadowing ergonomics and abbreviations |
+| `zsh-hints` | `zsh` | `config/zsh/hints.zsh` | Zsh carapace completions, live command hints, and Spotlight hotkey |
+| `zsh-plugins` | `zsh` | `config/zsh/plugins.zsh` | Zsh pinned Antidote plugin bundle |
+| `bash` | `bash` | `config/bash/umbra.bash` | Bash interactive configuration |
 | `nvim` | `editor` | `config/nvim/init.lua` | Neovim configuration |
 | `zellij` | `multiplexer` | `config/zellij/config.kdl` | Zellij configuration |
 | `ghostty` | `desktop` | `config/ghostty/config` | Ghostty terminal configuration |
 | `fastfetch` | `tools` | `config/fastfetch/config.jsonc` | Fastfetch system summary configuration |
+| `fish-colors` | `fish` | `themes/shell/colors.fish` | Fish Umbra theme colors |
+| `git-delta` | `tools` | `config/git/umbra.gitconfig` | Git delta syntax-highlighted diff configuration |
+| `btop-theme` | `tools` | `themes/btop/umbra.theme` | btop Umbra color theme |

@@ -15,15 +15,20 @@ import (
 	"unicode/utf8"
 
 	"github.com/robert-rocker/umbra/internal/tokens"
+	"github.com/robert-rocker/umbra/pkg/umbra"
+	"github.com/robert-rocker/umbra/pkg/umbra/runtime"
 )
 
-func runTheme(args []string, stdout, stderr io.Writer) int {
+func runTheme(args []string, stdout, stderr io.Writer, newEng engineFactory) int {
 	if len(args) == 0 || args[0] == "help" || args[0] == "-h" || args[0] == "--help" {
 		printThemeUsage(stdout)
 		return 0
 	}
 
 	sub := args[0]
+	if sub == "set" {
+		return runThemeSet(args[1:], stdout, stderr, newEng)
+	}
 	fsFlags := flag.NewFlagSet("theme "+sub, flag.ContinueOnError)
 	fsFlags.SetOutput(stderr)
 	rootFlag := fsFlags.String("root", ".", "repository root containing brand/tokens/umbra.json")
@@ -344,10 +349,42 @@ func renderStampedPNG(svg, destPath, key, val string, width, height int) error {
 	return os.WriteFile(destPath, stamped, 0o644)
 }
 
+func runThemeSet(args []string, stdout, stderr io.Writer, newEng engineFactory) int {
+	fs := flag.NewFlagSet("theme set", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	jsonOut := fs.Bool("json", false, "emit machine-readable JSON")
+	manifestDir := fs.String("manifest-dir", "", "override embedded manifests")
+	homeDir := fs.String("home-dir", "", "override target home directory")
+	stateDir := fs.String("state-dir", "", "override state directory")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	rem := fs.Args()
+	if len(rem) == 0 {
+		fmt.Fprintln(stderr, "umbra theme set: name a theme: umbra, void, or lux")
+		return 2
+	}
+	themeRaw := rem[0]
+	if err := fs.Parse(rem[1:]); err != nil {
+		return 2
+	}
+	theme, err := umbra.ParseThemeVariant(themeRaw)
+	if err != nil {
+		fmt.Fprintf(stderr, "umbra theme set: %v\n", err)
+		return 2
+	}
+	return applyPromptOrTheme("", theme, *jsonOut, runtime.Options{
+		ManifestDir: *manifestDir,
+		HomeDir:     *homeDir,
+		StateDir:    *stateDir,
+	}, stdout, stderr, newEng, "umbra theme set")
+}
+
 func printThemeUsage(w io.Writer) {
 	fmt.Fprintln(w, "Usage: umbra theme <subcommand> [--root dir] [--json]")
 	fmt.Fprintln(w, "")
 	fmt.Fprintln(w, "Subcommands:")
+	fmt.Fprintln(w, "  set       set active theme variant (umbra, void, or lux) and redeploy")
 	fmt.Fprintln(w, "  build     compile brand/tokens/umbra.json into all theme targets")
 	fmt.Fprintln(w, "  check     verify generated themes, contrast table, and wallpaper stamps are current")
 	fmt.Fprintln(w, "  contrast  print and verify WCAG AA contrast ratios for all variants")

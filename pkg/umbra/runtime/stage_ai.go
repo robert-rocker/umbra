@@ -76,8 +76,8 @@ func (r *stageRun) aiStage(ctx context.Context) stages.Outcome {
 	if r.e.opts.AIDir == "" {
 		return fail(fmt.Errorf("the AI-Standard is not set up: there is no AI directory (see the pending entry about it)"))
 	}
-	if !r.cmds().LookPath("python3") {
-		return fail(fmt.Errorf("python3 is not on the PATH: the AI-Standard's setup tool needs it"))
+	if !r.cmds().LookPath("python3") && !r.cmds().LookPath("uv") {
+		return fail(fmt.Errorf("neither python3 nor uv is on the PATH: the AI-Standard's setup tool needs one"))
 	}
 
 	var md []string
@@ -113,10 +113,9 @@ func (r *stageRun) aiStage(ctx context.Context) stages.Outcome {
 		}
 	}
 
-	script := filepath.Join(r.e.opts.AIDir, "tools", "umbra_ai.py")
-	args := append([]string{"-I", script, "setup", "--agents", strings.Join(agents, ","), "--yes"}, md...)
+	args := append([]string{"setup", "--agents", strings.Join(agents, ","), "--yes"}, md...)
 	r.send("ai", "umbra_ai", "start", strings.Join(agents, ","))
-	if _, err := r.cmds().Run(ctx, "python3", args...); err != nil {
+	if _, err := r.runAIPython(ctx, r.e.opts.AIDir, args...); err != nil {
 		tail := errTail(err.Error())
 		for _, a := range agents {
 			r.send("ai", a, "fail", tail)
@@ -129,6 +128,21 @@ func (r *stageRun) aiStage(ctx context.Context) stages.Outcome {
 	r.aiRec = slices.Clone(agents)
 	r.send("ai", "umbra_ai", "ok", strings.Join(agents, ","))
 	return out
+}
+
+// runAIPython executes aiDir/tools/umbra_ai.py using system python3 if present, or uv's managed
+// Python otherwise (ADR 0067).
+func (r *stageRun) runAIPython(ctx context.Context, aiDir string, scriptArgs ...string) (string, error) {
+	script := filepath.Join(aiDir, "tools", "umbra_ai.py")
+	if r.cmds().LookPath("python3") {
+		args := append([]string{"-I", script}, scriptArgs...)
+		return r.cmds().Run(ctx, "python3", args...)
+	}
+	if r.cmds().LookPath("uv") {
+		args := append([]string{"run", "--no-project", "--directory", aiDir, "python", "-I", script}, scriptArgs...)
+		return r.cmds().Run(ctx, "uv", args...)
+	}
+	return "", fmt.Errorf("neither python3 nor uv is on the PATH")
 }
 
 // errTail is the last errTailLen runes of s: where a failed tool says what went wrong.

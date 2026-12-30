@@ -75,6 +75,7 @@ func newTestEngine(t *testing.T, probe stubProbe, r providers.Runner, tmp, state
 		t.Fatal(err)
 	}
 	fakeFish(t, eng.(*engine), true)
+	fakeZsh(t, eng.(*engine), true)
 	return eng
 }
 
@@ -138,7 +139,7 @@ func TestSetupInstallsTheResolvedTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := miseInstalls(r.calls)
-	want := []string{"starship", "ripgrep", "fd", "bat", "eza", "fzf", "zoxide", "github-cli"}
+	want := []string{"starship", "ripgrep", "fd", "bat", "eza", "fzf", "zoxide", "github-cli", "tealdeer", "delta", "aqua:carapace-sh/carapace-bin"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("mise installs = %v, want %v", got, want)
 	}

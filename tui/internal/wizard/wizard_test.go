@@ -1,6 +1,7 @@
 package wizard
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -90,6 +91,20 @@ func (f *fakeEngine) WindowsSetup(m umbra.WindowsManifest, emit umbra.EventHandl
 		emit(ev)
 	}
 	return f.winRep, f.winErr
+}
+func (f *fakeEngine) Cheats(umbra.CheatOptions) ([]umbra.CheatEntry, error) { return nil, nil }
+func (f *fakeEngine) CheatLookup(context.Context, string, bool) (umbra.CheatEntry, error) {
+	return umbra.CheatEntry{}, nil
+}
+func (f *fakeEngine) ListTools() ([]umbra.ToolInfo, error) { return nil, nil }
+func (f *fakeEngine) MutateTools(_, _ []string, _ bool, _ umbra.EventHandler) (umbra.ToolMutationResult, error) {
+	return umbra.ToolMutationResult{}, nil
+}
+func (f *fakeEngine) Clean(umbra.CleanOptions) (umbra.CleanResult, error) {
+	return umbra.CleanResult{}, nil
+}
+func (f *fakeEngine) UpdateTools(context.Context, umbra.UpdateOptions, umbra.EventHandler) (umbra.UpdateToolsResult, error) {
+	return umbra.UpdateToolsResult{}, nil
 }
 
 func press(code rune, text string) tea.KeyPressMsg {

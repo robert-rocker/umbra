@@ -148,14 +148,17 @@ func TestAIStageSkippedWithoutAITools(t *testing.T) {
 	}
 }
 
-func TestAIStageInstallsPythonOnlyWhenNeeded(t *testing.T) {
+func TestAIStageUsesUVInsteadOfOSPython(t *testing.T) {
 	r := &flakyRunner{}
 	e, _, _ := aiEngine(t, r, nil)
 	if _, err := e.Setup(withAI([]string{"claude"}), umbra.SetupOptions{Mode: umbra.ModePersonal}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.ContainsFunc(r.calls, func(c string) bool { return strings.HasSuffix(c, "apt-get install -y --no-install-recommends python3") }) {
-		t.Fatalf("python3 was not installed: %v", r.calls)
+	if slices.ContainsFunc(r.calls, func(c string) bool { return strings.Contains(c, "apt-get install") && strings.Contains(c, "python3") }) {
+		t.Fatalf("OS python3 must not be installed (ADR 0067): %v", r.calls)
+	}
+	if !slices.ContainsFunc(r.calls, func(c string) bool { return strings.Contains(c, "mise") && strings.Contains(c, "uv") }) {
+		t.Fatalf("uv was not planned/installed for AI tool: %v", r.calls)
 	}
 }
 

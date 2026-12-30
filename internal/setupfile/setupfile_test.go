@@ -39,9 +39,9 @@ func TestLoadRejectsUnknownField(t *testing.T) {
 }
 
 func TestLoadRejectsNewerVersion(t *testing.T) {
-	loadErr(t, `{"version":3}`, "newer than this umbra understands")
+	loadErr(t, `{"version":4}`, "newer than this umbra understands")
 	// A newer manifest has fields this umbra does not know: the version is what to report.
-	loadErr(t, `{"version":3,"shell":{"prompt":"x"}}`, "newer than this umbra understands")
+	loadErr(t, `{"version":4,"shell":{"prompt":"x"}}`, "newer than this umbra understands")
 }
 
 func TestLoadRejectsMissingVersion(t *testing.T) {
@@ -96,14 +96,22 @@ func TestDefaultPath(t *testing.T) {
 	}
 }
 
-func TestLoadMigratesVersion1(t *testing.T) {
+func TestLoadMigratesVersion1And2(t *testing.T) {
 	m, err := Load(write(t, `{"version":1,"profile":"full"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.Version != 2 || m.Shell.Name != umbra.ShellFish || m.AI.Tools != nil {
-		t.Fatalf("m = %+v, want version 2, fish and nil ai.tools", m)
+	if m.Version != 3 || m.Shell.Name != umbra.ShellFish || m.Prompt != umbra.PromptEclipse || m.AI.Tools != nil {
+		t.Fatalf("m = %+v, want version 3, fish, eclipse and nil ai.tools", m)
 	}
+	m2, err := Load(write(t, `{"version":2,"shell":{"name":"zsh"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m2.Version != 3 || m2.Shell.Name != umbra.ShellZsh || m2.Prompt != umbra.PromptEclipse {
+		t.Fatalf("m2 = %+v, want version 3, zsh and eclipse", m2)
+	}
+	loadErr(t, `{"version":3,"prompt":"invalid"}`, "invalid prompt style")
 }
 
 func TestLoadRejectsBadUser(t *testing.T) {

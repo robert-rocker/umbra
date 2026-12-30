@@ -16,6 +16,7 @@ import (
 	"github.com/robert-rocker/umbra/pkg/umbra/runtime"
 	"github.com/robert-rocker/umbra/tui/internal/i18n"
 	"github.com/robert-rocker/umbra/tui/internal/palette"
+	"github.com/robert-rocker/umbra/tui/internal/spotlight"
 	"github.com/robert-rocker/umbra/tui/internal/wizard"
 )
 
@@ -79,6 +80,9 @@ func engineOptions(opts runtime.Options, exe func() (string, error), look func(s
 
 func run() int {
 	args := os.Args[1:]
+	if len(args) > 0 && args[0] == "spotlight" {
+		return runSpotlight(args[1:])
+	}
 	setup := len(args) > 0 && args[0] == "setup"
 	if setup {
 		args = args[1:]
@@ -185,3 +189,92 @@ func run() int {
 	// 130 quit, 1 failed, 10 (Windows) restart pending, 0 done: umbra.exe then hands off.
 	return res.ExitCode()
 }
+
+func runSpotlight(args []string) int {
+	fl := flag.NewFlagSet("spotlight", flag.ContinueOnError)
+	query := fl.String("query", "", "initial search query")
+	category := fl.String("category", "", "filter category (all, umbra, tools, keys, tldr, custom)")
+	outFile := fl.String("out-file", "", "write selected command to this file instead of stdout")
+	themeFlag := fl.String("theme", "", "theme variant (umbra, void, or lux)")
+	online := fl.Bool("online", false, "immediately run opt-in cheat.sh lookup for --query")
+	manifestDir := fl.String("manifest-dir", "", "override embedded manifests")
+	sourceDir := fl.String("source-dir", "", "local repo directory for config/ assets")
+	homeDir := fl.String("home-dir", "", "override target home directory")
+	stateDir := fl.String("state-dir", "", "override state ledger directory")
+	if err := fl.Parse(args); err != nil {
+		return 2
+	}
+	cat, err := umbra.ParseCheatCategory(*category)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "umbra-tui spotlight: %v\n", err)
+		return 2
+	}
+	var theme umbra.ThemeVariant
+	if *themeFlag != "" {
+		theme, err = umbra.ParseThemeVariant(*themeFlag)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "umbra-tui spotlight: --theme: %v\n", err)
+			return 2
+		}
+	}
+	eng, err := runtime.NewEngine(runtime.Options{
+		ManifestDir: *manifestDir,
+		SourceDir:   *sourceDir,
+		HomeDir:     *homeDir,
+		StateDir:    *stateDir,
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "umbra-tui spotlight: %v\n", err)
+		return 1
+	}
+	if theme == "" {
+		if m, ok, merr := eng.LoadSetupManifest(); merr == nil && ok && m.Theme != "" {
+			theme = m.Theme
+		} else {
+			theme = umbra.ThemeUmbra
+		}
+	}
+	m := spotlight.New(spotlight.Config{
+		Engine:       eng,
+		Query:        *query,
+		Category:     cat,
+		Theme:        theme,
+		ColorProfile: palette.DetectProfile(os.Getenv),
+		Online:       *online,
+	})
+	tty, err := terminalInput()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "umbra-tui spotlight: no terminal to read from: %v\n", err)
+		return 1
+	}
+	if tty != nil {
+		defer tty.Close()
+	}
+	pOpts := programOptions(tty)
+	if *outFile != "" {
+		pOpts = append(pOpts, tea.WithOutput(os.Stderr))
+	}
+	p := tea.NewProgram(m, pOpts...)
+	finalModel, err := p.Run()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "umbra-tui spotlight: %v\n", err)
+		return 1
+	}
+	res := finalModel.(spotlight.Model)
+	if res.Err() != nil {
+		fmt.Fprintf(os.Stderr, "umbra-tui spotlight: %v\n", res.Err())
+		return 1
+	}
+	if res.ExitCode() == 0 && res.Picked() != "" {
+		if *outFile != "" {
+			if err := os.WriteFile(*outFile, []byte(res.Picked()+"\n"), 0o600); err != nil {
+				fmt.Fprintf(os.Stderr, "umbra-tui spotlight: %v\n", err)
+				return 1
+			}
+		} else {
+			fmt.Fprintln(os.Stdout, res.Picked())
+		}
+	}
+	return res.ExitCode()
+}
+

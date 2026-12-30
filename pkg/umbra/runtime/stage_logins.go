@@ -195,10 +195,9 @@ func (r *stageRun) fetchPrivateSources(ctx context.Context, sources []umbra.MDSo
 	if aiDir == "" {
 		aiDir = r.e.opts.AIDir
 	}
-	script := filepath.Join(aiDir, "tools", "umbra_ai.py")
 	for _, f := range todo {
 		s, args := f.src, f.args
-		if aiDir == "" || !r.cmds().LookPath("python3") {
+		if aiDir == "" || (!r.cmds().LookPath("python3") && !r.cmds().LookPath("uv")) {
 			pend(s.Source, "cannot be merged: the AI-Standard's setup tool is not available")
 			continue
 		}
@@ -217,7 +216,7 @@ func (r *stageRun) fetchPrivateSources(ctx context.Context, sources []umbra.MDSo
 			pend(s.Source, "could not be saved")
 			continue
 		}
-		if _, err := r.cmds().Run(ctx, "python3", "-I", script, "md", s.Agent, file); err != nil {
+		if _, err := r.runAIPython(ctx, aiDir, "md", s.Agent, file); err != nil {
 			pend(s.Source, "could not be merged into "+s.Agent)
 			continue
 		}

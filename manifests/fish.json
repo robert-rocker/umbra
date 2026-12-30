@@ -1,5 +1,9 @@
 {"plugins":[
   {"repo":"jorgebucaran/fisher","ref":"4.4.8","url":"https://codeload.github.com/jorgebucaran/fisher/tar.gz/refs/tags/4.4.8","sha256":"1ad2275685804e46edc55a841ec72aa06c5d46d2def989608e151e2a081c3765"},
   {"repo":"PatrickF1/fzf.fish","ref":"v11.0","url":"https://codeload.github.com/PatrickF1/fzf.fish/tar.gz/refs/tags/v11.0","sha256":"e749219b92e5da9ee15d03513c57a531a2dfd0c2008950ff4a35cd4a67e099a1"},
-  {"repo":"jorgebucaran/autopair.fish","ref":"1.0.4","url":"https://codeload.github.com/jorgebucaran/autopair.fish/tar.gz/refs/tags/1.0.4","sha256":"8c75eb57fb710f971cfef269aaf7856ac40a0448b7e4f1acd6977a8ec25efddb"}
+  {"repo":"jorgebucaran/autopair.fish","ref":"1.0.4","url":"https://codeload.github.com/jorgebucaran/autopair.fish/tar.gz/refs/tags/1.0.4","sha256":"8c75eb57fb710f971cfef269aaf7856ac40a0448b7e4f1acd6977a8ec25efddb"},
+  {"repo":"meaningful-ooo/sponge","ref":"1.1.0","url":"https://codeload.github.com/meaningful-ooo/sponge/tar.gz/refs/tags/1.1.0","sha256":"33e27b30d340335a29368cd23e2cac63459915fbff423cfb25ba09b8f31b6213"},
+  {"repo":"nickeb96/puffer-fish","ref":"v1.1.0","url":"https://codeload.github.com/nickeb96/puffer-fish/tar.gz/refs/tags/v1.1.0","sha256":"de0cc25c1491b95b205c655d639291fee5505f01c772ca401647af8423ec2666"},
+  {"repo":"gazorby/fish-abbreviation-tips","ref":"v0.7.0","url":"https://codeload.github.com/gazorby/fish-abbreviation-tips/tar.gz/refs/tags/v0.7.0","sha256":"b954bae76c11fd8c71aa1c184cea7ec8fcfb6e3a2da97ab2504e1c54f18ddac7"},
+  {"repo":"franciscolourenco/done","ref":"1.21.1","url":"https://codeload.github.com/franciscolourenco/done/tar.gz/refs/tags/1.21.1","sha256":"7f790bd6a3e260172ac78bb74a7df6c53889a7431e107d4abf09f4b20c61a050"}
 ]}

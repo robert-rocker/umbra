@@ -37,12 +37,19 @@ func runAI(args []string, stderr io.Writer) int {
 			break
 		}
 	}
-	if py == "" {
-		fmt.Fprintln(stderr, "umbra ai: needs python3 on PATH (see `umbra doctor`)")
+	var bin string
+	var argv []string
+	if py != "" {
+		bin = py
+		argv = append([]string{py, "-I", filepath.Join(dir, aiTool)}, args...)
+	} else if uv, err := lookPath("uv"); err == nil {
+		bin = uv
+		argv = append([]string{uv, "run", "--no-project", "--directory", dir, "python", "-I", filepath.Join(dir, aiTool)}, args...)
+	} else {
+		fmt.Fprintln(stderr, "umbra ai: needs python3 or uv on PATH (see `umbra doctor`)")
 		return 1
 	}
-	argv := append([]string{py, "-I", filepath.Join(dir, aiTool)}, args...)
-	code, err := execProgram(py, argv)
+	code, err := execProgram(bin, argv)
 	if err != nil {
 		fmt.Fprintf(stderr, "umbra ai: %v\n", err)
 		return 1

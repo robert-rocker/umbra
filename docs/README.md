@@ -16,6 +16,7 @@ Decisions, architecture case studies, the vault guide, and test docs for Umbra. 
 | [plans/consolidation.md](plans/consolidation.md) | One `umbra` with the former `umbra-ai` in `ai/`: phases M0–M7 with gates, the Orchestrator v1 design and its definition of done, the "Current decisions" text |
 | [plans/two-monorepos.md](plans/two-monorepos.md) | Split into Umbra-AI and Umbra-UI (superseded by consolidation.md and 0052) |
 | [verification/baseline-2026-11.md](verification/baseline-2026-11.md) | Stage 0 baseline before the split: CI state, test counts per suite, findings F1–F4 and what Gate 0 still needs |
+| [plans/powerhouse-design.md](plans/powerhouse-design.md) | Umbra Powerhouse (Accepted): `mise`-first toolchain, minimal OS Layer B, Fish/Antidote Zsh intelligence, 4 prompt styles + preview, Spotlight cheatsheet, and lifecycle CLI (P1–P5) |
 | [../brand/README.md](../brand/README.md) | the color map, variants, contrast, generated themes, the homepage source |
 
 ## Mode
@@ -60,6 +61,8 @@ Grouped by area; numbers stay stable and are never reused. New ADRs start as Pro
 - [0063 The setup suite: fresh containers, three profiles, timed](adr/0063-e2e-setup-suite.md) · Accepted
 - [0064 fish is the default shell; zsh is optional](adr/0064-fish-is-the-default-shell.md) · Accepted
 - [0065 Flow C: one PowerShell command takes Windows to a ready WSL distro](adr/0065-windows-flow-c.md) · Accepted
+- [0067 `mise`-first toolchain expansion and minimal OS Layer B](adr/0067-mise-first-layer-b-minimal.md) · Accepted
+- [0068 Shell intelligence: expanded Fish pins, Antidote for Zsh, and `<1 ms` command hints](adr/0068-shell-intelligence-fish-and-antidote-zsh.md) · Accepted
 - [0037 umbra-setup: the bootstrapper's TUI and Umbra's entry point](adr/0037-umbra-setup-tui.md) · Accepted
 - [0038 Release and verification of umbra-setup](adr/0038-umbra-setup-release-verification.md) · Accepted
 - [0039 One component catalog, language-neutral](adr/0039-component-catalog.md) · Accepted
@@ -82,9 +85,11 @@ Grouped by area; numbers stay stable and are never reused. New ADRs start as Pro
 - [0043 The terminal follows the theme: Windows Terminal fragment, PowerShell prompt](adr/0043-terminal-theme-integration.md) · Accepted · amended by 0065
 - [0012 Delivering the Umbra Omarchy theme](adr/0012-umbra-omarchy-theme-delivery.md) · Accepted
 - [0019 On Omarchy, the theme arrives by `omarchy theme install`](adr/0019-omarchy-theme-via-theme-install.md) · Accepted
+- [0069 Orthogonal Starship prompt styles, multi-palette compilation, and TUI preview](adr/0069-prompt-styles-and-preview.md) · Accepted
 
 ### The `um` CLI and the workspace
 
+- [0070 Spotlight cheatsheet launcher and powerhouse lifecycle CLI](adr/0070-spotlight-cheatsheet-and-lifecycle-cli.md) · Accepted
 - [0005 Single CLI: um](adr/0005-single-cli-um.md) · Accepted
 - [0030 um in Go on the Charm stack, with the Elm architecture](adr/0030-um-in-go-charm-elm.md) · Accepted
 - [0031 One command registry](adr/0031-command-registry.md) · Accepted

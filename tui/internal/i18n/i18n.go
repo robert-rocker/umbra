@@ -36,11 +36,16 @@ type Strings struct {
 	PersonalDesc  string
 	WorkLabel     string
 	WorkDesc      string
-	ThemeTitle    string
-	UmbraDesc     string
-	VoidDesc      string
-	LuxDesc       string
-	ReviewTitle   string
+	ThemeTitle     string
+	UmbraDesc      string
+	VoidDesc       string
+	LuxDesc        string
+	PromptTitle    string
+	EclipseDesc    string
+	ZenDesc        string
+	CapsuleDesc    string
+	OrbitDesc      string
+	ReviewTitle    string
 	Applying      string
 	DoneTitle     string
 	HelpNav       string
@@ -163,6 +168,11 @@ func For(lang Lang) Strings {
 			UmbraDesc:     "Violeta profundo por defecto (#0E0B1A).",
 			VoidDesc:      "Fondo más oscuro para terminales OLED (#07060D).",
 			LuxDesc:       "Variante clara de alto contraste (#F7F5FE).",
+			PromptTitle:   "Elige un estilo de prompt Starship",
+			EclipseDesc:   "Cabina de 2 líneas con marco grueso (┏━ / ┗━).",
+			ZenDesc:       "Minimalista sin marco: directorio, git y ❯.",
+			CapsuleDesc:   "Cápsulas redondeadas con Nerd Font.",
+			OrbitDesc:     "Una línea compacta con insignia [work]/[personal].",
 			ReviewTitle:   "Revisión del plan determinista",
 			Applying:      "Aplicando plan y verificando entorno...",
 			DoneTitle:     "Umbra aplicado",
@@ -282,6 +292,11 @@ func For(lang Lang) Strings {
 		UmbraDesc:     "Deep violet dark default (#0E0B1A).",
 		VoidDesc:      "Darkest background for OLED terminals (#07060D).",
 		LuxDesc:       "High-contrast light variant (#F7F5FE).",
+		PromptTitle:   "Choose a Starship prompt style",
+		EclipseDesc:   "Heavy 2-line cockpit frame (┏━ / ┗━).",
+		ZenDesc:       "Minimal frameless: directory, git, and ❯.",
+		CapsuleDesc:   "Rounded pill badges with Nerd Font glyphs.",
+		OrbitDesc:     "Single-line high-density with [work]/[personal] badge.",
 		ReviewTitle:   "Deterministic plan review",
 		Applying:      "Applying plan and running doctor...",
 		DoneTitle:     "Umbra applied",

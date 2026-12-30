@@ -36,22 +36,9 @@
         "dnf": "@development-tools"
       },
       "targets": ["linux-native", "wsl"],
-      "required": true,
+      "required": false,
       "work_safe": true,
-      "description": "Base compiler and build utilities"
-    },
-    {
-      "id": "python3",
-      "component": "ai",
-      "command": "python3",
-      "packages": {
-        "apt": "python3",
-        "pacman": "python",
-        "dnf": "python3"
-      },
-      "required": true,
-      "work_safe": true,
-      "description": "Python 3, which runs the AI-Standard's setup tool"
+      "description": "Base compiler and build utilities (installed only when a selected tool needs them)"
     },
     {
       "id": "fish",
@@ -78,30 +65,6 @@
       "required": true,
       "work_safe": true,
       "description": "Z shell"
-    },
-    {
-      "id": "zsh-autosuggestions",
-      "component": "zsh",
-      "packages": {
-        "apt": "zsh-autosuggestions",
-        "pacman": "zsh-autosuggestions",
-        "dnf": "zsh-autosuggestions"
-      },
-      "required": false,
-      "work_safe": true,
-      "description": "Fish-like autosuggestions for Zsh"
-    },
-    {
-      "id": "zsh-syntax-highlighting",
-      "component": "zsh",
-      "packages": {
-        "apt": "zsh-syntax-highlighting",
-        "pacman": "zsh-syntax-highlighting",
-        "dnf": "zsh-syntax-highlighting"
-      },
-      "required": false,
-      "work_safe": true,
-      "description": "Fish-like syntax highlighting for Zsh"
     }
   ],
   "os_hooks": [

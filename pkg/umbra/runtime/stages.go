@@ -343,7 +343,7 @@ func (r *stageRun) removeTools(ctx context.Context, out *stages.Outcome, install
 	r.toolsRec, r.toolsRecSet = rec, true
 }
 
-func (r *stageRun) config(context.Context) stages.Outcome {
+func (r *stageRun) config(ctx context.Context) stages.Outcome {
 	out := stages.Outcome{Counts: map[string]int{}}
 	items, err := r.e.buildDeployItems(r.env, r.plan, r.opts.PreferSymlink)
 	if err != nil {
@@ -413,6 +413,18 @@ func (r *stageRun) config(context.Context) stages.Outcome {
 			}
 			r.send("os", act.ID, "ok", dest)
 		}
+	}
+	if !r.opts.DryRun {
+		if r.setup && r.env.OS == umbra.OSDarwin {
+			if n, err := r.e.installZshPlugins(ctx, r.env.HomeDir); err != nil {
+				r.send("shell", "zsh-plugins", "fail", err.Error())
+				out.Failures = append(out.Failures, fmt.Sprintf("zsh plugins: %v", err))
+			} else {
+				out.Counts["plugins"] = n
+			}
+		}
+		RefreshShellCache(ctx, r.cmds(), r.env.HomeDir, false)
+		_ = RefreshCommandHints(r.env.HomeDir, r.e.bundle.Tools.Tools)
 	}
 	return out
 }
