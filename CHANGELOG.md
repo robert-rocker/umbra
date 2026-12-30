@@ -2,7 +2,9 @@
 
 All notable changes to Umbra. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions are git tags of this repository. Releases `v0.2.0` to `v2.1.0` were published from `umbra-bootstrapper` and stay there; `umbra` releases from `v3.0.0` on.
 
-## [3.0.0] - pending the tag
+## [3.0.1] - the first release (3.0.0 had release candidates only)
+
+Releases (2026-12-30): merging a pull request into `main` releases `vX.Y.Z`, and into `dev` a release candidate ([ADR 0071](docs/adr/0071-merges-become-versions.md)).
 
 umbra is public (2026-12-11, [ADR 0066](docs/adr/0066-umbra-is-public.md)): one source repository with a fresh history (the old one is kept privately), its own releases, checksums and build provenance, and its own site on GitHub Pages. `install.sh` and `install.ps1` download `latest` and `v3` or later from `robert-rocker/umbra`, and a pin below `v3` from `umbra-bootstrapper`; `UMBRA_REPO` and `UMBRA_RELEASE_URL` win over that cutoff. `umbra-bootstrapper` becomes a shim that hands the stable one-liner URLs over to `umbra`. The allowlist mirror, its publication audit and the `umbra-ui` deploy path are gone; the Omarchy theme mirror stays and takes one snapshot commit per change. The release signs `umbra.exe` and `umbra-tui.exe` with SignPath only when the repository variable `SIGNPATH_ENABLED` is `true`. `main` is protected by a ruleset (the person's setting): pull requests, squash-merged, with the `ci.yml` checks. The entries below are part of 3.0.0.
 

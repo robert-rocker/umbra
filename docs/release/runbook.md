@@ -126,7 +126,32 @@ Write down every fact that differed from the code's assumption: each one is a fi
    - bypass list: yourself (Repository admin), for emergencies only.
 4. **Settings, General, Pull requests:** allow squash merging (the default for a pull request here). Merge commits and rebase merging may stay on or off.
 5. **Settings, Secrets and variables, Actions; then Environments; then Dependabot:** delete `SITE_DEPLOY_TOKEN` if it exists, keep `MIRROR_TOKEN`, and review everything else, because nobody but you can read these lists.
-6. **Tag `v3.0.0` on `main`** (`git tag v3.0.0 && git push origin v3.0.0` from a clean checkout of `main`). The release workflow builds the assets; check that the release lists the archives, `checksums.txt` and `umbra-ai.tar.gz`, and that the build provenance shows with `gh attestation verify <file> -R robert-rocker/umbra`. With `SIGNPATH_ENABLED` unset the signing step is skipped and the Windows binaries are unsigned.
+6. **The first release.** `v3.0.0` was never tagged; the first release is `v3.0.1`, made by a merge (section 7). The release workflow builds the assets; check that the release lists the archives, `checksums.txt` and `umbra-ai.tar.gz`, and that the build provenance shows with `gh attestation verify <file> -R robert-rocker/umbra`. With `SIGNPATH_ENABLED` unset the signing step is skipped and the Windows binaries are unsigned.
 7. **The `umbra-bootstrapper` shim, only after step 6 shows the release.** The one commit that makes it a shim (its `install.sh` downloads `umbra`'s `install.sh` to a temporary file and runs it with your arguments; its `install.ps1` hands over to `umbra`'s; plus a short README). Its history and releases stay, so `v2.x` pins keep resolving. Check it afterwards with `curl -fsSL https://raw.githubusercontent.com/robert-rocker/umbra-bootstrapper/main/install.sh | UMBRA_NO_AI=1 bash -s -- version` in a scratch `HOME`.
 8. **Publish the site:** `gh workflow run site.yml --ref main -f publish=true`, then open <https://robert-rocker.github.io/umbra/>.
 9. **Apply to SignPath** (SignPath Foundation, open source): the homepage is `https://github.com/robert-rocker/umbra`, and the download URL is `https://github.com/robert-rocker/umbra#code-signing-policy`. When it approves, set the repository variable `SIGNPATH_ENABLED` to `true` (Settings, Secrets and variables, Actions, Variables), after the signing action is wired in `release.yml`.
+
+## 7. Versions
+
+[ADR 0071](../adr/0071-merges-become-versions.md). Merging a pull request makes the version: `tag.yml` tags the merge and starts `release.yml`. You tag nothing by hand.
+
+| Merged into | The title starts with | Result, after `v3.0.1` |
+|---|---|---|
+| `main` | `fix:` | `v3.0.2` |
+| `main` | `feat:` | `v3.1.0` |
+| `main` | `release:` | `v4.0.0` |
+| `main` | anything else (`docs:`, `chore:`, `ci:`) | no release |
+| `main`, from `dev` | any title | the version `dev`'s candidates were for, or higher if the title says so |
+| `dev` | any title | `v3.0.2-rc.1`, then `rc.2`; a `feat:` moves on to `v3.1.0-rc.1` |
+
+A scope is fine (`fix(setup):`). Without a prefix in the title, the branch name counts (`feat/...`, `fix/...`, `release/...`).
+
+**Once:** create `dev` from `main`, and give it the same ruleset as `main` (section 6, step 3). Do not let GitHub delete `dev` when its pull request merges ("restrict deletions" stops it).
+
+**After a release from `main` that did not come from `dev`,** merge `main` back into `dev`. That merge makes no candidate.
+
+| Failure | Fix |
+|---|---|
+| **tag** failed on a pull request from a fork | its token is read-only: `git tag vX.Y.Z <merge commit> && git push origin vX.Y.Z`; a tag you push starts the release |
+| **tag** pushed the tag, but the release did not start | re-run **tag**: it keeps the tag |
+| **release** failed | `gh workflow run release.yml --ref vX.Y.Z` |

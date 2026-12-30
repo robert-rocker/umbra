@@ -1,11 +1,13 @@
 # Releases of umbra (ADR 0050, ADR 0066): a tag vX.Y.Z builds the assets install.sh and install.ps1
 # download (scripts/release-dist.sh in two phases), signs the Windows binaries between them when
-# SignPath is enabled, attests the provenance of the assets and publishes them.
+# SignPath is enabled, attests the provenance of the assets and publishes them. A tag pushed by hand
+# starts it; tag.yml starts it for the tags of merged pull requests (ADR 0071).
 name: release
 
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -14,6 +16,7 @@ permissions:
 
 jobs:
   release:
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

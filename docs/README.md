@@ -90,6 +90,7 @@ Grouped by area; numbers stay stable and are never reused. New ADRs start as Pro
 ### The `um` CLI and the workspace
 
 - [0070 Spotlight cheatsheet launcher and powerhouse lifecycle CLI](adr/0070-spotlight-cheatsheet-and-lifecycle-cli.md) · Accepted
+- [0071 A merged pull request becomes a version](adr/0071-merges-become-versions.md) · Accepted
 - [0005 Single CLI: um](adr/0005-single-cli-um.md) · Accepted
 - [0030 um in Go on the Charm stack, with the Elm architecture](adr/0030-um-in-go-charm-elm.md) · Accepted
 - [0031 One command registry](adr/0031-command-registry.md) · Accepted

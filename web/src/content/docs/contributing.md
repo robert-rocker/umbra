@@ -21,10 +21,11 @@ Open an issue before a large change, so we agree on the approach first. A change
 
 ## Send a pull request
 
-1. Fork [umbra](https://github.com/robert-rocker/umbra) and branch from `main`.
+1. Fork [umbra](https://github.com/robert-rocker/umbra) and branch from `dev` (from `main` for an urgent fix), and send the pull request back there.
 2. Run `scripts/verify.sh`. It needs bash, zsh, shellcheck and Go.
 3. Add or update a test. A fix comes with a test that failed before it.
-4. Keep colors out of your change: every color comes from the generated theme files.
+4. Start the title with `feat:`, `fix:` or what fits (`docs:`, `chore:`): merging makes the next version from it.
+5. Keep colors out of your change: every color comes from the generated theme files.
 
 ## Conduct
 
