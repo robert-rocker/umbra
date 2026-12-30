@@ -23,7 +23,7 @@ The operator also wants muted inline command overviews while typing (for example
      - `meaningful-ooo/sponge` — purges typos and failed commands from history so autosuggestions stay clean.
      - `nickeb96/puffer-fish` — `...` → `../..` and `!!` / `!$` expansions.
      - `gazorby/fish-abbreviation-tips` — muted reminder when an Umbra abbreviation exists.
-     - `franciscolourenco/done` — desktop notifications when commands taking >10 s finish.
+     - `franciscolourenco/done` was removed later: in WSL it starts `powershell.exe` with the Windows profile, which prints execution policy errors on managed machines. The fish sync and `umbra update` remove the copy Umbra installed.
    - **Zsh (`manifests/zsh.json`):**
      - `mattmc3/antidote` — static plugin bundler.
      - `Aloxaf/fzf-tab` — Umbra-themed fuzzy Tab completion menu.
@@ -46,7 +46,7 @@ The operator also wants muted inline command overviews while typing (for example
 - **Positive:** Fish and Zsh now share the same reproducible, API-free, checksummed plugin delivery model; Linux and macOS Zsh setups gain feature parity without OS plugin packages; typing a command prefix gives immediate muted context without stalling the prompt.
 - **Positive:** Static compilation keeps Zsh startup fast and predictable while leaving `config/zsh/core.zsh` as the single owner of history, options, and `compinit`.
 - **Trade-off:** Adding four Fish plugins and five Zsh pins expands the pin maintenance surface (`scripts/fish-pins.sh` and its Zsh counterpart must run when bumping tags) and adds tarball fetches during the shell stage. All content pins must be verified against `codeload.github.com` archives on the first networked E2E run ([0064](0064-fish-is-the-default-shell.md)).
-- **Trade-off:** `franciscolourenco/done` relies on terminal/OS notification capabilities (no-op gracefully when headless/unconfigured in WSL or containers).
+- **Trade-off:** no desktop notification when a long command ends.
 - **Note:** `cmd-hints.tsv` reflects the installed toolchain at setup/`update` time; newly installed unmanaged binaries appear after rebuilding the cache or via `carapace`/`whatis` on Tab.
 
 ## Revisit when

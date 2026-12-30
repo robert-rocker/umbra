@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/robert-rocker/umbra/internal/fishplug"
+	"github.com/robert-rocker/umbra/internal/providers"
 	"github.com/robert-rocker/umbra/internal/stages"
 	"github.com/robert-rocker/umbra/pkg/umbra"
 )
@@ -103,11 +104,12 @@ func (r *stageRun) shellStage(ctx context.Context) stages.Outcome {
 	return out
 }
 
-// asRoot runs a command as root: directly when Umbra is root, through sudo otherwise.
+// asRoot runs a command as root: directly when Umbra is root, through a sudo that never asks on
+// the terminal otherwise.
 func (r *stageRun) asRoot(ctx context.Context, name string, args ...string) error {
 	if !r.env.IsRoot {
-		args = append([]string{name}, args...)
-		name = "sudo"
+		_, err := providers.RunRoot(r.cmds(), ctx, name, args...)
+		return err
 	}
 	_, err := r.cmds().Run(ctx, name, args...)
 	return err

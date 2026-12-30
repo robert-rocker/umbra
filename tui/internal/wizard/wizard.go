@@ -71,6 +71,7 @@ type detectedMsg struct {
 type plannedMsg struct {
 	plan umbra.SetupPlan
 	err  error
+	seq  int
 }
 
 type savedMsg struct{ err error }
@@ -161,6 +162,12 @@ type Model struct {
 	needSudo bool
 	sudoDone bool
 	saveErr  error
+	planSeq  int // which plan is awaited: an older answer is dropped
+	// startQueued: Enter was pressed on the review; the run starts once the plan and the
+	// password it needs are there. saving: the manifest is being written, then it starts.
+	startQueued bool
+	saving      bool
+	scroll      int // rows the body of the screen is scrolled down
 
 	// The run.
 	run         *runState
@@ -391,17 +398,23 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case plannedMsg:
+		if msg.seq != m.planSeq {
+			return m, nil
+		}
 		m.planning = false
 		m.planErr = msg.err
 		m.plan = msg.plan
+		if m.startQueued {
+			return m.tryStart()
+		}
 		return m.gate(), nil
 
 	case savedMsg:
-		m.saveErr = msg.err
+		m.saving, m.saveErr = false, msg.err
 		if msg.err != nil || m.eng == nil {
 			return m, nil
 		}
-		m.screen, m.rows = ScreenRunning, newRows()
+		m.screen, m.rows, m.scroll = ScreenRunning, newRows(), 0
 		rs, start := m.startCmd()
 		m.run = rs
 		return m, tea.Batch(start, waitForEvent(rs.events), tick())
@@ -497,7 +510,7 @@ func (m Model) onWindows(msg detectedMsg) Model {
 	m.themeIdx = max(0, slices.Index(themeOptions, theme))
 	if m.askedPrompt != "" {
 		m.man.Prompt = m.askedPrompt
-	} else if m.man.Prompt == "" {
+	} else if m.man.Prompt = msg.win.Prompt; m.man.Prompt == "" {
 		m.man.Prompt = umbra.PromptEclipse
 	}
 	m.promptIdx = max(0, slices.Index(m.prompts(), m.man.Prompt))
@@ -535,12 +548,15 @@ func (m Model) flow() []Screen {
 		s = append(s, ScreenMode)
 	}
 	s = append(s, ScreenShell, ScreenProfile, ScreenTools)
-	// Skip Theme inside WSL when it already arrived from Windows (still toggleable via 't').
-	// ScreenPrompt is always shown in Linux/WSL using the carried theme (ADR 0069).
-	if !(m.fromWindows && m.askedTheme != "") {
+	// Theme and Prompt are not asked again inside WSL when they arrived from Windows (the theme
+	// can still be switched with 't').
+	if !m.fromWindows || m.askedTheme == "" {
 		s = append(s, ScreenTheme)
 	}
-	return append(s, ScreenPrompt, ScreenAITools, ScreenAISources, ScreenAgents, ScreenGH, ScreenReview)
+	if !m.fromWindows || m.askedPrompt == "" {
+		s = append(s, ScreenPrompt)
+	}
+	return append(s, ScreenAITools, ScreenAISources, ScreenAgents, ScreenGH, ScreenReview)
 }
 
 // gate sends the person from the review to what the run needs before it can start: as root,
@@ -570,7 +586,13 @@ func (m Model) enter(s Screen) Model {
 	m.focusSide = false
 	m.showFullLog = false
 	m.inputs = inputs{}
+	m.scroll = 0
+	if s != ScreenReview && s != ScreenSudo && s != ScreenUser {
+		m.startQueued = false // the person left the review
+	}
 	switch s {
+	case ScreenAgents:
+		m.cur = agentsChoice(m.man.Agents)
 	case ScreenShell:
 		m.cur = max(0, slices.Index(m.shells(), m.man.Shell.Name))
 	case ScreenProfile:
@@ -660,7 +682,7 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		case "up", "k":
 			m.logScroll = max(0, m.logScroll-1)
 		case "down", "j":
-			m.logScroll++
+			m.logScroll = min(m.logScroll+1, max(0, len(m.readFullLogLines())-m.fullLogRows()))
 		case "ctrl+c":
 			m.aborted = true
 			return m, tea.Quit
@@ -671,7 +693,7 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.screen == ScreenRunning {
 		if key == "l" {
 			m.showFullLog = true
-			m.logScroll = max(0, len(m.readFullLogLines())-10)
+			m.logScroll = max(0, len(m.readFullLogLines())-m.fullLogRows())
 			return m, nil
 		}
 		if key == "ctrl+c" || key == "q" {
@@ -695,6 +717,9 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.aborted = true
 		}
 		return m, tea.Quit
+	}
+	if m.saving {
+		return m, nil // the run is about to start: nothing can change under it
 	}
 	if key == "t" && !m.typing() {
 		m.themeIdx = (m.themeIdx + 1) % len(themeOptions)
@@ -774,7 +799,7 @@ func (m Model) View() tea.View {
 		return v
 	}
 
-	b.WriteString(st.Card.Render(body.String()) + "\n")
+	b.WriteString(st.Card.Render(strings.Join(palette.CleanLines([]string{stripMarks(body.String())}), "\n")) + "\n")
 
 	v := tea.NewView(b.String())
 	v.AltScreen = true

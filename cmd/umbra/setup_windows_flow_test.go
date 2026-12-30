@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	goruntime "runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -34,6 +36,9 @@ func (f fakeWinEngine) WindowsSetup(m umbra.WindowsManifest, _ umbra.EventHandle
 	*f.setupRan = true
 	return f.report, nil
 }
+
+// fetchPrefix is how every handoff script starts: the distro made ready, install.sh fetched.
+var fetchPrefix = strings.ReplaceAll(bootstrapSh, "\n", " ") + " quiet curl -fsSL " + installURL + " -o $f; rm -f $log; "
 
 // winCall is one recorded wsl.exe run: its argv and what it read on stdin.
 type winCall struct {
@@ -137,7 +142,7 @@ func TestWindowsSetupOpensTUIThenHandsOff(t *testing.T) {
 	if r.setupRan {
 		t.Fatal("WindowsSetup ran: the TUI does the Windows phases")
 	}
-	script := "set -e; f=$(mktemp); curl -fsSL '" + installURL + "' -o $f; UMBRA_VERSION='v2.1.0' UMBRA_FROM_WINDOWS='1' UMBRA_DISTRO_NAME='Ubuntu-24.04' bash $f setup --theme 'void'"
+	script := fetchPrefix + "UMBRA_VERSION='v2.1.0' UMBRA_FROM_WINDOWS='1' UMBRA_DISTRO_NAME='Ubuntu-24.04' bash $f setup --theme 'void'"
 	if len(r.calls) != 1 || r.calls[0].name != "wsl.exe" || !slices.Equal(r.calls[0].args, wsl.HandoffArgs("Ubuntu-24.04", script)) {
 		t.Fatalf("wsl.exe calls = %+v", r.calls)
 	}
@@ -224,7 +229,7 @@ func TestUnattendedHandoffScript(t *testing.T) {
 	if r.manifest != (umbra.WindowsManifest{Family: "fedora", Theme: umbra.ThemeLux, Terminal: false}) || r.tuiArgv != nil {
 		t.Fatalf("manifest = %+v, TUI argv = %v", r.manifest, r.tuiArgv)
 	}
-	script := "set -e; f=$(mktemp); curl -fsSL '" + installURL + "' -o $f; " +
+	script := fetchPrefix +
 		"UMBRA_REPO='me/fork' UMBRA_RELEASE_URL='file:///mnt/c/dist' UMBRA_VERSION='v2.1.0' UMBRA_FROM_WINDOWS='1' UMBRA_DISTRO_NAME='FedoraLinux-42' bash $f setup --theme 'lux'"
 	if len(r.calls) != 1 || !slices.Equal(r.calls[0].args, wsl.HandoffArgs("FedoraLinux-42", script)) {
 		t.Fatalf("wsl.exe calls = %+v\nwant script %s", r.calls, script)
@@ -296,7 +301,7 @@ func TestManifestCopiedBeforeHandoff(t *testing.T) {
 	if !slices.Equal(r.calls[0].args, wsl.HandoffArgs("Ubuntu-24.04", "cat > /root/umbra-manifest.json")) || r.calls[0].stdin != body {
 		t.Fatalf("the copy = %+v", r.calls[0])
 	}
-	script := "set -e; f=$(mktemp); curl -fsSL '" + installURL + "' -o $f; UMBRA_VERSION='v2.1.0' UMBRA_FROM_WINDOWS='1' UMBRA_DISTRO_NAME='Ubuntu-24.04' bash $f setup --theme 'umbra' --manifest /root/umbra-manifest.json"
+	script := fetchPrefix + "UMBRA_VERSION='v2.1.0' UMBRA_FROM_WINDOWS='1' UMBRA_DISTRO_NAME='Ubuntu-24.04' bash $f setup --theme 'umbra' --manifest /root/umbra-manifest.json"
 	if !slices.Equal(r.calls[1].args, wsl.HandoffArgs("Ubuntu-24.04", script)) {
 		t.Fatalf("the handoff = %+v", r.calls[1])
 	}
@@ -358,7 +363,7 @@ func TestDevBuildOmitsVersion(t *testing.T) {
 		if rc := run([]string{"setup", "--distro", "ubuntu"}, &out, &errBuf, r.factory()); rc != 0 {
 			t.Fatalf("%s: rc=%d stderr=%s", v, rc, errBuf.String())
 		}
-		script := "set -e; f=$(mktemp); curl -fsSL '" + installURL + "' -o $f; UMBRA_FROM_WINDOWS='1' UMBRA_DISTRO_NAME='Ubuntu-24.04' bash $f setup --theme 'umbra'"
+		script := fetchPrefix + "UMBRA_FROM_WINDOWS='1' UMBRA_DISTRO_NAME='Ubuntu-24.04' bash $f setup --theme 'umbra'"
 		if len(r.calls) != 1 || !slices.Equal(r.calls[0].args, wsl.HandoffArgs("Ubuntu-24.04", script)) {
 			t.Fatalf("%s: wsl.exe calls = %+v", v, r.calls)
 		}
@@ -789,5 +794,99 @@ func TestInstallPS1TerminatesOnlyAfterHandoffOK(t *testing.T) {
 		if strings.Contains(line, "& wsl.exe") && strings.Contains(line, `"`) {
 			t.Fatalf("wsl.exe call contains double quote (ADR 0042): %s", strings.TrimSpace(line))
 		}
+	}
+}
+
+func TestInstallPS1HasTheSameBootstrap(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "install.ps1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(strings.ReplaceAll(string(raw), "\r\n", "\n"), "$BootstrapSh = @'\n"+bootstrapSh+"\n'@\n") {
+		t.Fatal("install.ps1's $BootstrapSh is not bootstrapSh")
+	}
+}
+
+// TestHandoffScriptKeepsTheTerminalClean runs the script on a machine that lacks sudo, with fakes
+// that print as much as pacman does.
+func TestHandoffScriptKeepsTheTerminalClean(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("the script runs inside the distro")
+	}
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("no sh")
+	}
+	run := func(pacman string) (string, string, error) {
+		bin := t.TempDir()
+		put := func(name, body string) {
+			if err := os.WriteFile(filepath.Join(bin, name), []byte("#!"+sh+"\n"+body+"\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, real := range []string{"mktemp", "rm", "tail"} {
+			p := "/usr/bin/" + real
+			if _, err := os.Stat(p); err != nil {
+				p = "/bin/" + real
+			}
+			put(real, "exec "+p+` "$@"`)
+		}
+		put("pacman-key", "echo gpg: noise; echo gpg: noise >&2")
+		put("pacman", pacman)
+		put("curl", `while [ $# -gt 1 ]; do shift; done; echo noise; echo "echo SETUP" > "$1"`)
+		put("bash", `echo "bash $2 $3 $4 $5 $6"; read -r line; echo "stdin: $line"`)
+		script, err := handoffScript(nil, umbra.ThemeVoid, umbra.PromptZen, "umbra-arch", false, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out, errOut bytes.Buffer
+		c := exec.Command(sh, "-c", script)
+		c.Env = []string{"PATH=" + bin}
+		c.Stdin, c.Stdout, c.Stderr = strings.NewReader("pw-1\n"), &out, &errOut
+		err = c.Run()
+		return out.String(), errOut.String(), err
+	}
+
+	// A command that reads the terminal would eat the password line meant for setup.
+	out, errOut, err := run("read -r x; echo :: Proceed with installation?")
+	if err != nil || out != "bash setup --theme void --prompt zen\nstdin: pw-1\n" || errOut != "" {
+		t.Fatalf("err = %v\nout = %q\nstderr = %q", err, out, errOut)
+	}
+
+	out, errOut, err = run("echo error: no mirror >&2; exit 7")
+	var x *exec.ExitError
+	if !errors.As(err, &x) || x.ExitCode() != 7 || out != "" || !strings.Contains(errOut, "error: no mirror") || !strings.Contains(errOut, "/tmp/umbra-bootstrap.") {
+		t.Fatalf("err = %v\nout = %q\nstderr = %q", err, out, errOut)
+	}
+	if _, log, ok := strings.Cut(errOut, "The whole log is "); ok {
+		_ = os.Remove(strings.TrimSuffix(log, ", in the distro.\n"))
+	}
+}
+
+// The prompt chosen on Windows reaches the Windows phases, the saved answers and the distro.
+func TestPromptIsCarriedIntoTheDistro(t *testing.T) {
+	last := func(r *winRig) string { return r.calls[len(r.calls)-1].args[len(r.calls[len(r.calls)-1].args)-1] }
+	var out, errBuf bytes.Buffer
+
+	r := stubWindows(t, false, 0, 0, nil, "v2.1.0")
+	r.eng.report = umbra.WindowsReport{Distro: "Ubuntu-24.04"}
+	if rc := run([]string{"setup", "--distro", "ubuntu", "--prompt", "zen"}, &out, &errBuf, r.factory()); rc != 0 ||
+		r.manifest.Prompt != umbra.PromptZen || !strings.HasSuffix(last(r), " --prompt 'zen'") {
+		t.Fatalf("--prompt: rc=%d manifest=%+v calls=%v", rc, r.manifest, r.calls)
+	}
+
+	// The TUI's answer wins over the flag, which only preselects.
+	r = stubWindows(t, true, 0, 0, nil, "v2.1.0")
+	r.eng.state = umbra.WindowsState{Ready: true, Distro: "umbra-arch", Theme: umbra.ThemeVoid, Prompt: umbra.PromptOrbit}
+	if rc := run([]string{"setup", "--prompt", "zen"}, &out, &errBuf, r.factory()); rc != 0 || !strings.HasSuffix(last(r), " --prompt 'orbit'") {
+		t.Fatalf("TUI: rc=%d calls=%v", rc, r.calls)
+	}
+
+	// After a restart it comes from the saved state.
+	r = stubWindows(t, false, 0, 0, nil, "v2.1.0")
+	r.eng.state = umbra.WindowsState{Resuming: true, Prompt: umbra.PromptCapsule}
+	r.eng.report = umbra.WindowsReport{Distro: "Ubuntu-24.04"}
+	if rc := run([]string{"setup", "--resume"}, &out, &errBuf, r.factory()); rc != 0 || !strings.HasSuffix(last(r), " --prompt 'capsule'") {
+		t.Fatalf("resume: rc=%d calls=%v", rc, r.calls)
 	}
 }

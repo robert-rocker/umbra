@@ -13,6 +13,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/robert-rocker/umbra/pkg/umbra"
 	"github.com/robert-rocker/umbra/tui/internal/palette"
 )
@@ -207,6 +208,8 @@ func (g *interactiveLoginExec) Run() error {
 		errOut = io.Discard
 	}
 	label, hintCmd := loginDisplayName(g.id)
+	// The terminal shows what was on it before the wizard, with the cursor anywhere on it.
+	fmt.Fprint(out, "\x1b[2J\x1b[H")
 	fmt.Fprintf(out, "\nUmbra · %s Sign-In\nSign in to %s now? [Y/n] (Ctrl+C anytime to skip): ", label, label)
 	if g.stdin == nil {
 		fmt.Fprintf(out, "Skipped %s sign-in (run '%s' anytime).\n", label, hintCmd)
@@ -514,13 +517,16 @@ func (m Model) viewRunning(b *strings.Builder, st palette.Styles) {
 		case "failed", "fail":
 			style, secs, mark = st.Error, fmt.Sprintf("%.1fs", r.seconds), "✕ "
 		}
+		if r.status == "running" {
+			b.WriteString(markFocus)
+		}
 		b.WriteString(style.Render(fmt.Sprintf("%s%-*s %-8s %7s", mark, width, r.name, r.status, secs)) + "\n")
 	}
 	if m.loggingIn != "" {
-		b.WriteString("\n" + st.Muted.Render(fmt.Sprintf(m.tr.LoginRunning, m.loggingIn)) + "\n")
+		b.WriteString(markPin + "\n" + st.Muted.Render(fmt.Sprintf(m.tr.LoginRunning, m.loggingIn)) + "\n")
 	}
 	if m.stopping {
-		b.WriteString("\n" + st.Warn.Render(m.tr.Stopping) + "\n")
+		b.WriteString(markPin + "\n" + st.Warn.Render(m.tr.Stopping) + "\n")
 	} else {
 		b.WriteString("\n" + st.Muted.Render(m.tr.HelpRunning))
 	}
@@ -528,10 +534,16 @@ func (m Model) viewRunning(b *strings.Builder, st palette.Styles) {
 
 func clip(s string, n int) string {
 	s = strings.Join(strings.Fields(s), " ")
-	if len(s) > n {
-		return s[:n-1] + "…"
+	return ansi.Truncate(s, n, "…")
+}
+
+// viewDone is the end screen: what failed, or the report.
+func (m Model) viewDone(b *strings.Builder, st palette.Styles) {
+	if m.width >= 60 && m.height >= 16 && m.Failed() {
+		m.viewFailed(b, st)
+		return
 	}
-	return s
+	m.viewReport(b, st)
 }
 
 // viewReport is the end screen: the stage table, the install time, what is still to do and the
@@ -551,6 +563,9 @@ func (m Model) viewReport(b *strings.Builder, st palette.Styles) {
 		}
 		b.WriteString(st.StatusChip(palette.StatusOK) + st.SurfaceBg.Render("  ") +
 			st.Title.Render(fmt.Sprintf("Umbra is set up. %d of %d passed.", passed, max(1, len(rep.Stages)))) + "\n\n")
+		if m.writePending(b, st) {
+			b.WriteString("\n")
+		}
 		b.WriteString(st.Muted.Render("Your prompt") + "\n")
 		user := m.env.User
 		if user == "" && rep.Manifest.User != nil {
@@ -592,10 +607,8 @@ func (m Model) viewReport(b *strings.Builder, st palette.Styles) {
 		b.WriteString(st.Error.Render(clip(m.runErr.Error(), 100)) + "\n")
 	}
 	if len(rep.Pending) > 0 {
-		b.WriteString("\n" + st.Title.Render(m.tr.StillToDo) + "\n")
-		for _, p := range rep.Pending {
-			b.WriteString(st.Normal.Render("  - "+clip(p, 90)) + "\n")
-		}
+		b.WriteString("\n")
+		m.writePending(b, st)
 	}
 	if d := rep.Doctor; d != nil {
 		var pass, warn, fail int
@@ -618,6 +631,18 @@ func (m Model) viewReport(b *strings.Builder, st palette.Styles) {
 		}
 	}
 	b.WriteString("\n" + st.Muted.Render(m.tr.HelpDone))
+}
+
+// writePending lists what is still to do, whole: an entry can hold the command to run.
+func (m Model) writePending(b *strings.Builder, st palette.Styles) bool {
+	if len(m.rep.Pending) == 0 {
+		return false
+	}
+	b.WriteString(st.Title.Render(m.tr.StillToDo) + "\n")
+	for _, p := range m.rep.Pending {
+		b.WriteString(st.Normal.Render("  - "+strings.Join(strings.Fields(p), " ")) + "\n")
+	}
+	return true
 }
 
 // viewWinReport is the Windows end screen: the phases, the restart or the distro Umbra goes on

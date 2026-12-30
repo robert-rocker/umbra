@@ -151,3 +151,27 @@ func TestSecretsNeverMarshal(t *testing.T) {
 		}
 	}
 }
+
+// An Orchestrator kept for later survives the file, a file without the field still loads, and one
+// that does not use it does not mention it.
+func TestAgentsLaterRoundTrips(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "manifest.json")
+	want := umbra.SetupManifest{Version: 3, Prompt: umbra.PromptZen, Agents: umbra.SetupAgents{Orchestrator: true, Later: true}}
+	if err := Save(p, want); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Load(p)
+	if err != nil || !got.Agents.Orchestrator || !got.Agents.Later || got.Prompt != umbra.PromptZen {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+	old, err := Load(write(t, `{"version":3,"agents":{"orchestrator":true}}`))
+	if err != nil || !old.Agents.Orchestrator || old.Agents.Later {
+		t.Fatalf("old = %+v, %v", old, err)
+	}
+	if err := Save(p, old); err != nil {
+		t.Fatal(err)
+	}
+	if raw, _ := os.ReadFile(p); strings.Contains(string(raw), "later") {
+		t.Fatalf("an unused later is written: %s", raw)
+	}
+}

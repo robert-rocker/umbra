@@ -93,11 +93,24 @@ func standardLangs(styleSuffix, formatTmpl string, pythonVer string) string {
 	return starshipLangBlocks(langs, styleSuffix, formatTmpl)
 }
 
+// renderZenStarship follows Starship's pure-preset: line 1 says where you are and what git and the
+// last command have to say, line 2 is the venv and the symbol; nothing is on the right.
 func renderZenStarship() string {
 	return `format = """
-$directory$git_branch$git_status
-$character"""
-right_format = """$cmd_duration"""
+$username$hostname$directory$git_branch$git_state$git_status$cmd_duration
+$python$character"""
+right_format = ""
+
+[username]
+style_user = "ash"
+style_root = "error"
+show_always = false
+format = "[$user]($style) "
+
+[hostname]
+ssh_only = true
+style = "ash"
+format = "[@$hostname]($style) "
 
 [character]
 success_symbol = "[❯](bold ultraviolet)"
@@ -106,8 +119,10 @@ vimcmd_symbol = "[❮](bold ion)"
 
 [directory]
 style = "bold starlight"
+read_only = " ro"
 read_only_style = "error"
 truncation_length = 3
+truncation_symbol = "…/"
 format = "[$path]($style)[$read_only]($read_only_style) "
 
 [git_branch]
@@ -115,24 +130,33 @@ style = "ash"
 symbol = ""
 format = "[$branch]($style) "
 
-[git_status]
+[git_state]
 style = "corona"
-conflicted = "*"
+format = '([$state( $progress_current/$progress_total)]($style) )'
+
+# One * for any change: the zero-width values only say that there is one.
+[git_status]
+style = "ion"
+conflicted = "\u200B"
+untracked = "\u200B"
+modified = "\u200B"
+staged = "\u200B"
+renamed = "\u200B"
+deleted = "\u200B"
+stashed = ""
 ahead = "⇡"
 behind = "⇣"
 diverged = "⇕"
-untracked = "*"
-stashed = ""
-modified = "*"
-staged = "*"
-renamed = "*"
-deleted = "*"
-format = "([$all_status]($style) )"
+format = '([(*$conflicted$untracked$modified$staged$renamed$deleted)$ahead_behind]($style) )'
 
 [cmd_duration]
-style = "ash"
+style = "corona"
 min_time = 2000
-format = "[$duration]($style)"`
+format = "[$duration]($style) "
+
+[python]
+style = "ash"
+format = '([\($virtualenv\) ]($style))'`
 }
 
 func renderCapsuleStarship() string {

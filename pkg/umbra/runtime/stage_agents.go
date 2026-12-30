@@ -27,6 +27,12 @@ func (r *stageRun) agentsStage(ctx context.Context) stages.Outcome {
 	if !r.orchestrator {
 		return stages.Outcome{Skipped: true}
 	}
+	if r.orchestratorLater {
+		if !r.opts.DryRun {
+			r.pending = append(r.pending, orchestratorLaterPending(r.e.opts.AIDir))
+		}
+		return stages.Outcome{Skipped: true}
+	}
 	out := stages.Outcome{Counts: map[string]int{}}
 	fail := func(err error) stages.Outcome {
 		r.send("agents", "orchestrator", "fail", err.Error())
@@ -130,6 +136,16 @@ func (r *stageRun) agentsStage(ctx context.Context) stages.Outcome {
 		r.send("agents", "check", "ok", "install level")
 	}
 	return done()
+}
+
+// orchestratorLaterPending says how to finish an Orchestrator that was installed without being
+// synced: the commands, ready to paste.
+func orchestratorLaterPending(dir string) string {
+	if dir == "" {
+		return `Orchestrator: not synced yet, and its files are missing: run install.sh again, then "umbra setup" and set it up now`
+	}
+	return "Orchestrator: installed, not synced. Sync it with: uv sync --frozen --directory '" + strings.ReplaceAll(dir, "'", `'\''`) +
+		"'. Then set its secrets: umbra orchestrator secrets set JIRA_EMAIL, and umbra orchestrator secrets set JIRA_TOKEN"
 }
 
 // uvBin is the uv to run: the one on the PATH, else the one mise installed in its shims, which a

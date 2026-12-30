@@ -21,6 +21,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -44,10 +45,55 @@ const maxTarball = 64 << 20
 // expand without limit. A variable for tests.
 var maxExtracted int64 = 64 << 20
 
-// Install downloads every pin and checks its content checksum before it writes anything: one
+// retired are plugins Umbra once installed: the line it wrote into fish_plugins, and their files.
+var retired = []struct {
+	pin   string
+	files []string
+}{
+	// It starts powershell.exe for each notification, which reads the Windows profile and fails
+	// where company policy blocks scripts.
+	{"franciscolourenco/done@1.21.1", []string{"conf.d/done.fish"}},
+}
+
+// Prune removes the retired plugins Umbra put into configDir and returns their pins. A plugin the
+// person installed is theirs: fish_plugins does not list it with Umbra's exact pin.
+func Prune(configDir string) ([]string, error) {
+	list := filepath.Join(configDir, "fish_plugins")
+	raw, err := os.ReadFile(list)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var pruned []string
+	lines := strings.SplitAfter(string(raw), "\n")
+	for _, r := range retired {
+		i := slices.IndexFunc(lines, func(l string) bool { return strings.TrimSpace(l) == r.pin })
+		if i < 0 {
+			continue
+		}
+		for _, f := range r.files {
+			if err := os.Remove(filepath.Join(configDir, filepath.FromSlash(f))); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return pruned, fmt.Errorf("remove fish plugin %s: %w", r.pin, err)
+			}
+		}
+		lines = slices.Delete(lines, i, i+1)
+		pruned = append(pruned, r.pin)
+	}
+	if len(pruned) == 0 {
+		return nil, nil
+	}
+	return pruned, os.WriteFile(list, []byte(strings.Join(lines, "")), 0o644)
+}
+
+// Install prunes the retired plugins, then downloads every pin and checks its content checksum before it writes any: one
 // mismatch fails the install and names the repo. It then extracts each plugin's functions/,
 // conf.d/ and completions/ into configDir and writes configDir/fish_plugins.
 func Install(ctx context.Context, get func(url string) (io.ReadCloser, error), pins []Pin, configDir string) error {
+	if _, err := Prune(configDir); err != nil {
+		return err
+	}
 	all := make([]map[string][]byte, len(pins))
 	for i, p := range pins {
 		if err := ctx.Err(); err != nil {

@@ -33,8 +33,8 @@ func (f *fakeRunner) RunInput(_ context.Context, stdin, name string, args ...str
 	f.stdin = append(f.stdin, stdin)
 	// A package manager runs through sudo unless the tests run as root: fail it either way.
 	failed := name
-	if name == "sudo" && len(args) > 0 {
-		failed = args[0]
+	if name == "sudo" && len(args) > 1 { // sudo -n <command>
+		failed = args[1]
 	}
 	if f.fail[name] || f.fail[failed] || f.fail[cmd] {
 		return "", errors.New(cmd + ": failed")
@@ -208,12 +208,12 @@ func TestGrantSetupSudoIsRevoked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	file := filepath.Join(root, "etc", "sudoers.d", "umbra-setup-robert")
+	file := filepath.Join(root, "etc", "sudoers.d", "zz-umbra-setup-robert")
 	st, err := os.Stat(file)
 	if err != nil || st.Mode().Perm() != 0o440 {
 		t.Fatalf("drop-in: %v %v", st, err)
 	}
-	if raw, _ := os.ReadFile(file); string(raw) != "robert ALL=(ALL) NOPASSWD: ALL\n" {
+	if raw, _ := os.ReadFile(file); string(raw) != "robert ALL=(ALL:ALL) NOPASSWD: ALL\n" {
 		t.Fatalf("drop-in = %q", raw)
 	}
 	if len(r.calls) != 1 || !strings.HasPrefix(r.calls[0], "visudo -cf ") {
@@ -245,7 +245,7 @@ func TestRemoveStaleSetupSudo(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		t.Fatal(err)
 	}
-	for _, n := range []string{"umbra-setup-old", "umbra-setup-x", "10-umbra-wheel"} {
+	for _, n := range []string{"umbra-setup-old", "zz-umbra-setup-x", "10-umbra-wheel"} {
 		if err := os.WriteFile(filepath.Join(dir, n), nil, 0o440); err != nil {
 			t.Fatal(err)
 		}
@@ -430,5 +430,58 @@ func TestEnsureRunuserPresentDoesNothing(t *testing.T) {
 	}
 	if len(r.calls) != 0 {
 		t.Fatalf("calls = %v", r.calls)
+	}
+}
+
+func TestRemoveOwnSetupSudoTakesBothNames(t *testing.T) {
+	root := t.TempDir()
+	old := staleGrant(t, root, "robert")
+	now := filepath.Join(filepath.Dir(old), "zz-umbra-setup-robert")
+	if err := os.WriteFile(now, nil, 0o440); err != nil {
+		t.Fatal(err)
+	}
+	if got := SetupSudoLeft(root, "robert"); got != now+" "+old {
+		t.Fatalf("SetupSudoLeft = %q", got)
+	}
+	r := &fakeRunner{}
+	if left, err := RemoveOwnSetupSudo(context.Background(), r, root, "robert"); err != nil || left != "" {
+		t.Fatalf("left %q, err %v", left, err)
+	}
+	if want := "sudo -n rm -f -- " + now + " " + old; !slices.Equal(r.calls, []string{want}) {
+		t.Fatalf("calls = %v, want %q", r.calls, want)
+	}
+}
+
+func TestGrantSetupSudoMakesSudoersReadTheDropIns(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("read-only sudoers files: Linux only")
+	}
+	for name, c := range map[string]struct {
+		in    string
+		added bool
+	}{
+		"@":            {"root ALL=(ALL) ALL\n@includedir /etc/sudoers.d\n", false},
+		"# is no rem":  {"root ALL=(ALL) ALL\n#includedir /etc/sudoers.d\n", false},
+		"commented":    {"# @includedir /etc/sudoers.d\nroot ALL=(ALL) ALL", true},
+		"another path": {"@includedir /etc/other.d\n", true},
+	} {
+		root := t.TempDir()
+		path := filepath.Join(root, "etc", "sudoers")
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(c.in), 0o440); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := GrantSetupSudo(context.Background(), &fakeRunner{}, root, "robert"); err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := os.ReadFile(path)
+		if got := strings.HasSuffix(string(raw), "\n@includedir /etc/sudoers.d\n") && string(raw) != c.in; got != c.added {
+			t.Errorf("%s: sudoers = %q", name, raw)
+		}
+		if st, err := os.Stat(path); err != nil || st.Mode().Perm() != 0o440 {
+			t.Errorf("%s: %v %v", name, st, err)
+		}
 	}
 }

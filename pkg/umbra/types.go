@@ -230,6 +230,9 @@ type MDSource struct {
 // SetupAgents is the agents stage's choice.
 type SetupAgents struct {
 	Orchestrator bool `json:"orchestrator"`
+	// Later leaves the Orchestrator's files in place without syncing or configuring them: the
+	// report says how. It is written only when true, so other manifests read as before.
+	Later bool `json:"later,omitempty"`
 }
 
 // SetupManifest records what a person chose for `umbra setup` (setup v2, D14): never the Mode,
@@ -366,6 +369,8 @@ type WindowsState struct {
 	Distros              []DistroOption `json:"distros"`
 	// Theme is the saved theme, or ThemeUmbra.
 	Theme ThemeVariant `json:"theme"`
+	// Prompt is the saved prompt style, for the handoff; empty when none was chosen.
+	Prompt PromptStyle `json:"prompt,omitempty"`
 	// Resuming is true when a restart was pending: setup continues where it stopped.
 	Resuming bool `json:"resuming"`
 	// Distro is the distro name chosen or installed, from the saved state.
@@ -384,6 +389,7 @@ type WindowsManifest struct {
 	DistroName string       `json:"distro_name,omitempty"`
 	DistroMode string       `json:"distro_mode,omitempty"` // "into" | "new"
 	Theme      ThemeVariant `json:"theme"`
+	Prompt     PromptStyle  `json:"prompt,omitempty"`
 	Terminal   bool         `json:"terminal"`
 	// ManifestPath is the absolute path of `umbra setup --manifest` (never its password): it is
 	// saved, so the handoff after a restart can still copy the manifest into the distro.

@@ -93,7 +93,7 @@ This design turns Umbra into a cohesive, customizable developer powerhouse and b
 | D6 | Activate `mise` interactively in `config/fish/conf.d/umbra.fish` and pre-cache version-keyed init/completion scripts under `~/.cache/umbra/shell/` | R1 A3 |
 | D7 | Adopt `Antidote` (`mattmc3/antidote`) for Zsh via SHA-256 content-pinned `codeload.github.com` tarballs (`manifests/zsh.json`), compiling a static bundle | R1 A1 |
 | D8 | Generalize `internal/fishplug` into a shared content-verified archive installer serving both Fish and Zsh on Linux and macOS | R1 A1, R2 A2 |
-| D9 | Fish pins: keep `fisher`, `fzf.fish`, `autopair.fish`; add `sponge`, `puffer-fish`, `fish-abbreviation-tips`, `done` | R2 A2 |
+| D9 | Fish pins: keep `fisher`, `fzf.fish`, `autopair.fish`; add `sponge`, `puffer-fish`, `fish-abbreviation-tips` (`done` was removed later: [ADR 0068](../adr/0068-shell-intelligence-fish-and-antidote-zsh.md)) | R2 A2 |
 | D10 | Zsh pins: `antidote`, `Aloxaf/fzf-tab`, `zsh-autosuggestions`, `zsh-completions`, `fast-syntax-highlighting` (last) + daily cached `compinit -C` | R2 A2 |
 | D11 | Command descriptions: `carapace` (via `mise`) powers Fish native muted pager & Zsh `fzf-tab`; pre-built `cmd-hints.tsv` powers `<1 ms` live hints | R1 A2, R2 A3 |
 | D12 | Live hint placement: Zsh uses native `zle -M` below the prompt (clears on space/Enter); Fish uses muted `fish_right_prompt` (no jitter on 2-line `eclipse`) | R2 A3 |
@@ -163,7 +163,6 @@ This design turns Umbra into a cohesive, customizable developer powerhouse and b
 | Fish | `meaningful-ooo/sponge` | Removes typos/failed commands from history |
 | Fish | `nickeb96/puffer-fish` | `...` → `../..`, `!!`, and `!$` text expansions |
 | Fish | `gazorby/fish-abbreviation-tips` | Muted reminder when a shorter abbreviation exists |
-| Fish | `franciscolourenco/done` | Desktop notification after commands running >10 s |
 | Zsh | `mattmc3/antidote` | Static plugin bundler (0 ms runtime manager cost) |
 | Zsh | `Aloxaf/fzf-tab` | Umbra-themed fuzzy Tab completion menu |
 | Zsh | `zsh-users/zsh-autosuggestions` | Fish-like inline history suggestions |
@@ -196,7 +195,7 @@ This design turns Umbra into a cohesive, customizable developer powerhouse and b
    ```
 2. **`zen` (minimal frameless Pure-style):**
    ```text
-   ~/dev/umbra  main *
+   ~/dev/umbra main *⇡ 2s
    ❯
    ```
 3. **`capsule` (Nerd Font rounded pills):**

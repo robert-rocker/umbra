@@ -170,6 +170,7 @@ func (e *engine) Doctor(sel umbra.Selection) (umbra.DoctorReport, error) {
 	switch env.OS {
 	case umbra.OSWindows:
 		rep.Checks = append(rep.Checks, e.wslDoctorChecks(ctx)...)
+		rep.Checks = append(rep.Checks, e.powershellDoctorChecks(ctx)...)
 	case umbra.OSLinux:
 		if !env.IsRoot {
 			if grant := sysuser.SetupSudoLeft(e.opts.Root, env.User); grant != "" {

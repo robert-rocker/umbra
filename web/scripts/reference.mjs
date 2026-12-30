@@ -88,7 +88,7 @@ ${modeTable}
 | \`user\` | \`{"name":…,"create":true}\`: the person the run is for; absent means whoever runs it |
 | \`shell\` | \`{"name":"fish"\\|"zsh"\\|"bash","make_default":true}\`: fish by default, bash is kept when declined |
 | \`ai\` | \`{"tools":[…],"md_sources":[{"source":…,"agent":"claude"\\|"opencode"}]}\`: the AI CLIs to install, and your own instruction files to merge; a source is a path, an \`https://\` URL, \`gist:<id>\` or \`repo:<owner>/<repo>/<path>\` |
-| \`agents\` | \`{"orchestrator":true}\`: set up the Orchestrator to its install level |
+| \`agents\` | \`{"orchestrator":true}\`: set up the Orchestrator to its install level; with \`"later":true\`, only install its files and report the commands that sync and configure it |
 | \`logins\` | the logins to walk through at the end (\`gh\`, \`claude\`, \`copilot\`, …) |
 
 Each \`md_sources\` file is merged into its agent's file (\`~/.claude/CLAUDE.md\` for claude, \`~/.config/opencode/AGENTS.md\` for opencode) as a marked block, and what you wrote around the blocks is kept. Removing a source from \`md_sources\`, or moving it to another path or agent, does not remove its old block: delete that block from \`CLAUDE.md\` or \`AGENTS.md\` by hand.

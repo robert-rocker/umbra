@@ -69,6 +69,22 @@ func RunInput(r Runner, ctx context.Context, stdin, name string, args ...string)
 	return ir.RunInput(ctx, stdin, name, args...)
 }
 
+// RootRunner is a Runner that has its own way to run a command as root, such as one that holds
+// the sudo password (sudo.Session.Commands).
+type RootRunner interface {
+	RunRoot(ctx context.Context, name string, args ...string) (string, error)
+}
+
+// RunRoot runs name as root for a process that is not root: through r when it is a RootRunner,
+// else with sudo's cached credentials or a NOPASSWD rule. sudo always gets -n: without it, it
+// opens /dev/tty itself and asks over whatever the terminal shows.
+func RunRoot(r Runner, ctx context.Context, name string, args ...string) (string, error) {
+	if rr, ok := r.(RootRunner); ok {
+		return rr.RunRoot(ctx, name, args...)
+	}
+	return r.Run(ctx, "sudo", append([]string{"-n", name}, args...)...)
+}
+
 // ExecRunner executes real OS commands.
 type ExecRunner struct{}
 
@@ -397,7 +413,7 @@ func asRoot(ctx context.Context, r Runner, name string, args ...string) error {
 		_, err := r.Run(ctx, name, args...)
 		return err
 	}
-	_, err := r.Run(ctx, "sudo", append([]string{name}, args...)...)
+	_, err := RunRoot(r, ctx, name, args...)
 	return err
 }
 

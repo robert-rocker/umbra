@@ -203,3 +203,27 @@ func (p testProbe) Geteuid() int {
 	}
 	return 0
 }
+
+// The engine's sudo never prompts, so apply asks once up front, and only when it will need it.
+func TestApplyNeedsSudo(t *testing.T) {
+	plan := func(env umbra.Environment, actions ...umbra.Action) umbra.Plan {
+		return umbra.Plan{Environment: env, Actions: actions}
+	}
+	pkg := umbra.Action{Kind: umbra.ActionInstallPackage}
+	linux := umbra.Environment{OS: umbra.OSLinux}
+	for name, c := range map[string]struct {
+		plan umbra.Plan
+		want bool
+	}{
+		"a package":            {plan(linux, pkg), true},
+		"already installed":    {plan(linux, umbra.Action{Kind: umbra.ActionInstallPackage, NoOp: true}), false},
+		"no package":           {plan(linux), false},
+		"root":                 {plan(umbra.Environment{OS: umbra.OSLinux, IsRoot: true}, pkg), false},
+		"sudo is still cached": {plan(umbra.Environment{OS: umbra.OSLinux, SudoCached: true}, pkg), false},
+		"homebrew":             {plan(umbra.Environment{OS: umbra.OSDarwin}, pkg), false},
+	} {
+		if got := applyNeedsSudo(c.plan); got != c.want {
+			t.Errorf("%s: %v, want %v", name, got, c.want)
+		}
+	}
+}

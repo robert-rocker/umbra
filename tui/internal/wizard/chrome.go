@@ -9,6 +9,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/robert-rocker/umbra/tui/internal/palette"
 )
 
@@ -25,10 +26,10 @@ func (t screenTrans) active() bool { return t.frame > 0 && t.frame <= 3 }
 
 // bannerMsg holds a non-blocking status banner rendered in the 2-line slot above the footer.
 type bannerMsg struct {
-	level      palette.StatusLevel
-	line1      string
-	line2      string
-	line2Info  string // optional cyan info command appended after line2 (e.g. wsl --export ...)
+	level     palette.StatusLevel
+	line1     string
+	line2     string
+	line2Info string // optional cyan info command appended after line2 (e.g. wsl --export ...)
 }
 
 // transitionDoneMsg marks completion of a screen transition.
@@ -165,24 +166,8 @@ func (m Model) renderFullWindow(st palette.Styles, body string) string {
 	lay := m.activeLayout()
 	w := lay.Width
 
-	padBg := func(s string) string {
-		vis := lipgloss.Width(s)
-		if vis < w {
-			s += st.Canvas.Render(strings.Repeat(" ", w-vis))
-		} else if vis > w {
-			s = lipgloss.NewStyle().MaxWidth(w).Render(s)
-		}
-		return s
-	}
-	padSurf := func(s string) string {
-		vis := lipgloss.Width(s)
-		if vis < w {
-			s += st.SurfaceBg.Render(strings.Repeat(" ", w-vis))
-		} else if vis > w {
-			s = lipgloss.NewStyle().MaxWidth(w).Render(s)
-		}
-		return s
-	}
+	padBg := func(s string) string { return fitRowTo(s, w, st.Canvas) }
+	padSurf := func(s string) string { return fitRowTo(s, w, st.SurfaceBg) }
 
 	// Transition blend applies to panel contents while the single header stays anchored.
 	bodySt := st
@@ -190,29 +175,10 @@ func (m Model) renderFullWindow(st palette.Styles, body string) string {
 		bodySt = st.Blend(float64(m.trans.frame) / 3.0)
 	}
 
-	// Single unified header band separated cleanly from the terminal tab strip.
-	var hdrRows []string
-	hdrRows = append(hdrRows, padBg("")) // row 0: bg breathing room under terminal tabs
-	if lay.TallHeader {
-		hdrRows = append(hdrRows, padSurf(""))
-		hdrRows = append(hdrRows, padSurf(m.renderUnifiedHeaderRow(st, w)))
-		hdrRows = append(hdrRows, padSurf(""))
-	} else {
-		hdrRows = append(hdrRows, padSurf(m.renderUnifiedHeaderRow(st, w)))
-	}
-	hdrRows = append(hdrRows, padBg("")) // breathing gap before panels
+	hdrRows := m.headerRows(st, lay)
 
 	// Panels at exact breakpoint columns.
-	rawLines := strings.Split(strings.TrimRight(body, "\n"), "\n")
-	if m.err != nil {
-		rawLines = append([]string{bodySt.Error.Render("Error: " + m.err.Error()), ""}, rawLines...)
-	}
-	bodyLines := make([]string, 0, len(rawLines)+1)
-	gutter := bodySt.SurfaceBg.Render("  ")
-	bodyLines = append(bodyLines, "")
-	for _, l := range rawLines {
-		bodyLines = append(bodyLines, gutter+l)
-	}
+	bodyLines, _ := m.bodyRows(bodySt, lay, body)
 
 	leftKind := palette.PanelMain
 	rightKind := palette.PanelSide
@@ -253,6 +219,17 @@ func (m Model) renderFullWindow(st palette.Styles, body string) string {
 	all = append(all, panelRows...)
 	all = append(all, padBg(slot1), padBg(slot2), footerRow)
 	return strings.Join(all, "\n")
+}
+
+// headerRows are the rows above the panels: the header band between two rows of bg.
+func (m Model) headerRows(st palette.Styles, lay Layout) []string {
+	bg := fitRowTo("", lay.Width, st.Canvas)
+	bar := fitRowTo(m.renderUnifiedHeaderRow(st, lay.Width), lay.Width, st.SurfaceBg)
+	if lay.TallHeader {
+		surf := fitRowTo("", lay.Width, st.SurfaceBg)
+		return []string{bg, surf, bar, surf, bg}
+	}
+	return []string{bg, bar, bg}
 }
 
 func (m Model) activeLayout() Layout {
@@ -299,82 +276,92 @@ func (m Model) renderUnifiedHeaderRow(st palette.Styles, w int) string {
 		st.Style("fg", "surface", true).Render("SETUP")
 
 	groups, count := m.railGroups()
-	var rb strings.Builder
-	for gi, g := range groups {
-		if gi > 0 {
-			rb.WriteString(st.SurfaceBg.Render("  "))
-		}
-		nameRole := "fgMuted"
-		if g.active {
-			nameRole = "fg"
-		}
-		rb.WriteString(st.Style(nameRole, "surface", g.active).Render(g.name))
-		rb.WriteString(st.SurfaceBg.Render(" "))
-		if g.done {
-			rb.WriteString(st.StatusGlyphOn(palette.StatusOK, "surface"))
-			continue
-		}
-		if len(g.items) == 0 {
-			rb.WriteString(st.Style("fgMuted", "surface", false).Render("◇"))
-			continue
-		}
-		for _, it := range g.items {
-			switch it.state {
-			case "done":
-				rb.WriteString(st.Style("accent", "surface", false).Render("■"))
-			case "cur":
-				rb.WriteString(st.Style("accent", "surface", true).Render("◆"))
-				rb.WriteString(st.SurfaceBg.Render(" "))
-				rb.WriteString(st.Style("fg", "surface", true).Render(it.label))
-			default:
-				rb.WriteString(st.Style("fgMuted", "surface", false).Render("◇"))
-			}
-			rb.WriteString(st.SurfaceBg.Render(" "))
-		}
-	}
-	rail := strings.TrimRight(rb.String(), " ")
-
 	ver := m.version
 	if ver == "" {
 		ver = "v3.0.0"
 	}
-	var rightParts []string
-	if w >= 100 {
-		rightParts = append(rightParts, m.headerContext())
+	// The whole rail with as much of the context as fits; else only its current step.
+	var rights []string
+	add := func(parts ...string) {
+		parts = slices.DeleteFunc(parts, func(p string) bool { return p == "" })
+		if r := strings.Join(parts, " · "); !slices.Contains(rights, r) {
+			rights = append(rights, r)
+		}
 	}
-	if count != "" {
-		rightParts = append(rightParts, count)
+	if w >= 100 {
+		add(m.headerContext(), count, ver)
+		add(m.headerContext(), count)
 	}
 	if w >= 92 {
-		rightParts = append(rightParts, ver)
+		add(count, ver)
 	}
-	right := st.Style("fgMuted", "surface", false).Render(strings.Join(rightParts, " · ")) + st.SurfaceBg.Render("  ")
-
-	lw, rw, mw := lipgloss.Width(left), lipgloss.Width(right), lipgloss.Width(rail)
-	if lw+mw+rw+4 <= w {
-		// Center the rail organically between left wordmark and right context.
-		avail := w - lw - rw
-		padL := max(2, (avail-mw)/2)
-		padR := max(2, avail-mw-padL)
-		return left + st.SurfaceBg.Render(strings.Repeat(" ", padL)) + rail + st.SurfaceBg.Render(strings.Repeat(" ", padR)) + right
+	add(count)
+	for _, rail := range []string{renderRail(st, groups), renderRail(st, currentRail(groups, false)), renderRail(st, currentRail(groups, true)), ""} {
+		for _, r := range rights {
+			right := st.Style("fgMuted", "surface", false).Render(r) + st.SurfaceBg.Render("  ")
+			avail := w - lipgloss.Width(left) - lipgloss.Width(right)
+			mw := lipgloss.Width(rail)
+			if mw+4 > avail {
+				continue
+			}
+			padL := (avail - mw) / 2
+			return left + st.SurfaceBg.Render(strings.Repeat(" ", padL)) + rail +
+				st.SurfaceBg.Render(strings.Repeat(" ", avail-mw-padL)) + right
+		}
 	}
-	// Compact fallback (e.g. 80 cols): left + rail + count without overflowing.
-	shortR := ""
-	if count != "" {
-		shortR = st.Style("fgMuted", "surface", false).Render(count) + st.SurfaceBg.Render(" ")
-	}
-	rem := w - lw - lipgloss.Width(shortR) - 2
-	if rem > 8 {
-		trimmedRail := lipgloss.NewStyle().MaxWidth(rem).Render(rail)
-		gap := max(1, w-lw-lipgloss.Width(trimmedRail)-lipgloss.Width(shortR)-2)
-		return left + st.SurfaceBg.Render("  ") + trimmedRail + st.SurfaceBg.Render(strings.Repeat(" ", gap)) + shortR
-	}
-	gap := max(1, w-lw-lipgloss.Width(shortR))
-	return left + st.SurfaceBg.Render(strings.Repeat(" ", gap)) + shortR
+	return left
 }
 
-func (m Model) renderHeaderRow(st palette.Styles, w int) string {
-	return m.renderUnifiedHeaderRow(st, w)
+// currentRail is the rail without the steps before and after the current one; with activeOnly,
+// without the other groups too.
+func currentRail(groups []railGroup, activeOnly bool) []railGroup {
+	var out []railGroup
+	for _, g := range groups {
+		if activeOnly && !g.active {
+			continue
+		}
+		var cur []railItem
+		for _, it := range g.items {
+			if it.state == "cur" {
+				cur = append(cur, it)
+			}
+		}
+		if len(cur) > 0 {
+			g.items = cur
+		}
+		out = append(out, g)
+	}
+	return out
+}
+
+func renderRail(st palette.Styles, groups []railGroup) string {
+	var parts []string
+	for _, g := range groups {
+		nameRole := "fgMuted"
+		if g.active {
+			nameRole = "fg"
+		}
+		cells := []string{st.Style(nameRole, "surface", g.active).Render(g.name)}
+		switch {
+		case g.done:
+			cells = append(cells, st.StatusGlyphOn(palette.StatusOK, "surface"))
+		case len(g.items) == 0:
+			cells = append(cells, st.Style("fgMuted", "surface", false).Render("◇"))
+		default:
+			for _, it := range g.items {
+				switch it.state {
+				case "done":
+					cells = append(cells, st.Style("accent", "surface", false).Render("■"))
+				case "cur":
+					cells = append(cells, st.Style("accent", "surface", true).Render("◆"), st.Style("fg", "surface", true).Render(it.label))
+				default:
+					cells = append(cells, st.Style("fgMuted", "surface", false).Render("◇"))
+				}
+			}
+		}
+		parts = append(parts, strings.Join(cells, st.SurfaceBg.Render(" ")))
+	}
+	return strings.Join(parts, st.SurfaceBg.Render("  "))
 }
 
 type railItem struct {
@@ -502,54 +489,6 @@ func (m Model) collapseWinSteps() []string {
 	return out
 }
 
-func (m Model) renderUnifiedRail(st palette.Styles, w int) string {
-	groups, count := m.railGroups()
-	var b strings.Builder
-	b.WriteString(st.Canvas.Render(" "))
-	for gi, g := range groups {
-		if gi > 0 {
-			b.WriteString(st.Canvas.Render("  "))
-		}
-		nameRole := "fgMuted"
-		if g.active {
-			nameRole = "fg"
-		}
-		b.WriteString(st.Style(nameRole, "bg", g.active).Render(g.name))
-		b.WriteString(st.Canvas.Render(" "))
-		if g.done {
-			b.WriteString(st.StatusGlyphOn(palette.StatusOK, "bg"))
-			continue
-		}
-		if len(g.items) == 0 {
-			b.WriteString(st.Style("fgMuted", "bg", false).Render("◇"))
-			continue
-		}
-		for _, it := range g.items {
-			switch it.state {
-			case "done":
-				b.WriteString(st.Style("accent", "bg", false).Render("■"))
-			case "cur":
-				b.WriteString(st.Style("accent", "bg", true).Render("◆"))
-				b.WriteString(st.Canvas.Render(" "))
-				b.WriteString(st.Style("fg", "bg", true).Render(it.label))
-			default:
-				b.WriteString(st.Style("fgMuted", "bg", false).Render("◇"))
-			}
-			b.WriteString(st.Canvas.Render(" "))
-		}
-	}
-	left := b.String()
-	if count == "" {
-		return left
-	}
-	right := st.Style("fgMuted", "bg", false).Render(count) + st.Canvas.Render(" ")
-	gap := w - lipgloss.Width(left) - lipgloss.Width(right)
-	if gap < 1 {
-		return left
-	}
-	return left + st.Canvas.Render(strings.Repeat(" ", gap)) + right
-}
-
 func (m Model) activeBanner() *bannerMsg {
 	if m.banner != nil {
 		return m.banner
@@ -567,16 +506,28 @@ func (m Model) renderBannerSlot(st palette.Styles, w int) (string, string) {
 	}
 	chip := st.StatusChip(bn.level)
 	chipW := lipgloss.Width(chip)
-	line1 := st.Canvas.Render("  ") + chip + st.Canvas.Render(" ") + st.Style("fg", "bg", false).Render(bn.line1)
-	line2 := ""
-	if bn.line2 != "" || bn.line2Info != "" {
-		indent := st.Canvas.Render(strings.Repeat(" ", 3+chipW))
-		line2 = indent + st.Style("fgMuted", "bg", false).Render(bn.line2)
-		if bn.line2Info != "" {
-			line2 += st.Style("info", "bg", false).Render(bn.line2Info)
-		}
+	room := max(1, w-chipW-4)
+	one := func(t string) string {
+		return strings.Join(strings.Fields(strings.Join(palette.CleanLines([]string{t}), " ")), " ")
 	}
-	return line1, line2
+	fg, muted, info := st.Style("fg", "bg", false), st.Style("fgMuted", "bg", false), st.Style("info", "bg", false)
+	indent := st.Canvas.Render(strings.Repeat(" ", 3+chipW))
+	line1, line2 := one(bn.line1), ""
+	if bn.line2 != "" || bn.line2Info != "" {
+		text := one(bn.line2)
+		if bn.line2 != "" && bn.line2Info != "" {
+			text += " "
+		}
+		text = ansi.Truncate(text, room, "…")
+		line2 = indent + muted.Render(text)
+		if rest := room - lipgloss.Width(text); bn.line2Info != "" && rest > 0 {
+			line2 += info.Render(ansi.Truncate(one(bn.line2Info), rest, "…"))
+		}
+	} else if rows := wrapWords(line1, room); len(rows) > 1 {
+		line1 = rows[0]
+		line2 = indent + fg.Render(ansi.Truncate(strings.Join(rows[1:], " "), room, "…"))
+	}
+	return st.Canvas.Render("  ") + chip + st.Canvas.Render(" ") + fg.Render(ansi.Truncate(line1, room, "…")), line2
 }
 
 func (m Model) renderFooterRow(st palette.Styles, w int) string {
@@ -590,25 +541,35 @@ func (m Model) renderFooterRow(st palette.Styles, w int) string {
 		keys = []footerKV{{"↑↓", "move"}, {"enter", "continue"}, {"esc", "back"}, {"t", "theme (" + string(themeOptions[m.themeIdx]) + ")"}, {"q", "quit"}}
 	}
 
-	var b strings.Builder
-	b.WriteString(st.SurfaceBg.Render("  "))
-	for i, item := range keys {
-		if i > 0 {
-			b.WriteString(st.SurfaceBg.Render("   "))
+	draw := func() string {
+		var b strings.Builder
+		b.WriteString(st.SurfaceBg.Render("  "))
+		for i, item := range keys {
+			if i > 0 {
+				b.WriteString(st.SurfaceBg.Render("   "))
+			}
+			b.WriteString(st.FooterKey.Render(item.k) + st.SurfaceBg.Render(" ") + st.FooterDesc.Render(item.d))
 		}
-		b.WriteString(st.FooterKey.Render(item.k))
-		b.WriteString(st.SurfaceBg.Render(" "))
-		b.WriteString(st.FooterDesc.Render(item.d))
+		return b.String()
 	}
-	left := b.String()
+	left := draw()
+	// Too narrow for every key: the ones before the last go first, so the first and the last stay.
+	for lipgloss.Width(left)+2 > w && len(keys) > 2 {
+		keys = slices.Delete(slices.Clone(keys), len(keys)-2, len(keys)-1)
+		left = draw()
+	}
 	if right == "" {
 		return left
 	}
+	room := w - lipgloss.Width(left) - 5
+	if lipgloss.Width(right) > room {
+		if room < 16 {
+			return left
+		}
+		right = ansi.Truncate(right, room, "…")
+	}
 	rightStr := st.Style("fgMuted", "surface", false).Render(right) + st.SurfaceBg.Render("  ")
 	gap := w - lipgloss.Width(left) - lipgloss.Width(rightStr)
-	if gap < 1 {
-		return left
-	}
 	return left + st.SurfaceBg.Render(strings.Repeat(" ", gap)) + rightStr
 }
 

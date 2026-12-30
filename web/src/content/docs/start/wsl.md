@@ -61,4 +61,4 @@ The Windows-side `.wslconfig` affects every distro, so it is written only with `
 | Still `root` when you open the distro | it has not restarted since the user stage; run the two `wsl.exe` lines |
 | `umbra setup needs sudo` | run it in a terminal so it can ask, or run `sudo -v` first |
 | A stage failed | fix what the report names, then run `umbra setup --resume` as your user |
-| `umbra doctor` warns about `/etc/sudoers.d/umbra-setup-<you>` | a setup run was killed before it could remove it: `sudo rm` that file |
+| `umbra doctor` warns about `/etc/sudoers.d/zz-umbra-setup-<you>` | a setup run was killed before it could remove it: `sudo rm` that file |

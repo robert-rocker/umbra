@@ -40,6 +40,9 @@ func wslFooterRight(m Model) string {
 
 func quitKeyUpdate(m Model, key string) (tea.Model, tea.Cmd) {
 	switch key {
+	case "up", "k", "down", "j":
+		m, _ = m.scrollKey(key)
+		return m, nil
 	case "l":
 		m.showFullLog = true
 		return m, nil
@@ -150,9 +153,18 @@ var screenSpecs = map[Screen]screenSpec{
 		chip: "Account",
 		banner: func(m Model) *bannerMsg {
 			if m.fromWindows {
-				return &bannerMsg{level: palette.StatusOK, line1: m.tr.ResumeBanner, line2: "Distro, theme and terminal came along."}
+				return &bannerMsg{level: palette.StatusOK, line1: m.tr.ResumeBanner, line2: "Distro, theme, prompt and terminal came along."}
 			}
 			return nil
+		},
+		footer: func(m Model) ([]footerKV, string) {
+			keys := []footerKV{{"enter", "continue"}}
+			if m.field > m.firstField() {
+				keys = append(keys, footerKV{"shift+tab/esc", "previous field"})
+			} else if m.askPassword || m.flow()[0] != ScreenUser {
+				keys = append(keys, footerKV{"esc", "back"})
+			}
+			return append(keys, footerKV{"ctrl+c", "quit"}), ""
 		},
 		updateKey: Model.updateUser,
 		view:      Model.viewUser,
@@ -227,8 +239,14 @@ var screenSpecs = map[Screen]screenSpec{
 		view:      Model.viewSources,
 	},
 	ScreenAgents: {
-		title:     "AGENTS",
-		chip:      "Agents",
+		title: "AGENTS",
+		chip:  "Agents",
+		footer: func(m Model) ([]footerKV, string) {
+			if m.field > 0 {
+				return []footerKV{{"enter", "continue"}, {"shift+tab/esc", "previous"}, {"ctrl+c", "quit"}}, "optional"
+			}
+			return []footerKV{{"↑↓", "move"}, {"enter", "choose"}, {"esc", "back"}, {"q", "quit"}}, ""
+		},
 		updateKey: Model.updateAgents,
 		view:      Model.viewAgents,
 	},
@@ -256,7 +274,8 @@ var screenSpecs = map[Screen]screenSpec{
 			if m.win {
 				right = wslFooterRight(m)
 			}
-			return []footerKV{{"←→", "button"}, {"enter", "start"}, {"esc", "back"}, {"t", "theme"}, {"q", "quit"}}, right
+			keys := append([]footerKV{{"←→", "button"}, {"enter", "start"}}, m.scrollKeys()...)
+			return append(keys, footerKV{"esc", "back"}, footerKV{"t", "theme"}, footerKV{"q", "quit"}), right
 		},
 		updateKey: keyOnly(Model.updateReview),
 		view:      Model.viewReview,
@@ -309,8 +328,8 @@ var screenSpecs = map[Screen]screenSpec{
 	ScreenFailed: {
 		title:     "FAILED",
 		sideTitle: "LOG",
-		footer: func(Model) ([]footerKV, string) {
-			return []footerKV{{"enter", "exit"}, {"l", "full log"}, {"c", "copy resume command"}}, "exit code 1"
+		footer: func(m Model) ([]footerKV, string) {
+			return append(append([]footerKV{{"enter", "exit"}}, m.scrollKeys()...), footerKV{"l", "full log"}, footerKV{"c", "copy resume command"}), "exit code 1"
 		},
 		updateKey: keyOnly(quitKeyUpdate),
 		view:      Model.viewFailed,
@@ -333,18 +352,12 @@ var screenSpecs = map[Screen]screenSpec{
 		},
 		footer: func(m Model) ([]footerKV, string) {
 			if m.Failed() {
-				return []footerKV{{"enter", "exit"}, {"l", "full log"}, {"c", "copy resume command"}}, "exit code 1"
+				return append(append([]footerKV{{"enter", "exit"}}, m.scrollKeys()...), footerKV{"l", "full log"}, footerKV{"c", "copy resume command"}), "exit code 1"
 			}
-			return []footerKV{{"enter", "exit"}, {"l", "log"}}, fmt.Sprintf("exit code %d", m.ExitCode())
+			return append(append([]footerKV{{"enter", "exit"}}, m.scrollKeys()...), footerKV{"l", "log"}), fmt.Sprintf("exit code %d", m.ExitCode())
 		},
 		updateKey: keyOnly(quitKeyUpdate),
-		view: func(m Model, b *strings.Builder, st palette.Styles) {
-			if m.width >= 60 && m.height >= 16 && m.Failed() {
-				m.viewFailed(b, st)
-				return
-			}
-			m.viewReport(b, st)
-		},
+		view:      Model.viewDone,
 		side: func(m Model, st palette.Styles, lay Layout) []string {
 			if m.Failed() {
 				return m.renderFailedSide(st, lay.R.W-2, lay.R.H-2)

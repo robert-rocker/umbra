@@ -351,8 +351,7 @@ func (m Model) updateGH(key string) (tea.Model, tea.Cmd) {
 	case "enter":
 		m.man.Logins = m.logins(m.ghLogin)
 		m = m.next()
-		m.planning = true
-		return m, m.planCmd()
+		return m.startPlan()
 	case "esc":
 		m = m.back()
 	}
@@ -484,6 +483,9 @@ func (m Model) viewDistro(b *strings.Builder, st palette.Styles) {
 				}
 				line += st.SurfaceBg.Render("  ") + st.OK.Render(badge)
 			}
+			if focused {
+				b.WriteString(markFocus)
+			}
 			b.WriteString(line + "\n")
 			b.WriteString(st.SurfaceBg.Render("      ") + st.Muted.Render(m.distroLine(d)) + "\n\n")
 		}
@@ -554,6 +556,7 @@ func (m Model) windowsManifest() umbra.WindowsManifest {
 	man := umbra.WindowsManifest{
 		Family:       d.Family,
 		Theme:        themeOptions[m.themeIdx],
+		Prompt:       m.man.Prompt,
 		Terminal:     m.winTerminal,
 		ManifestPath: m.winManifest,
 	}
@@ -574,16 +577,16 @@ func (m Model) updateWinReview(key string) (tea.Model, tea.Cmd) {
 	case "left", "h":
 		m.reviewBtn = max(0, m.reviewBtn-1)
 	case "right", "l":
-		m.reviewBtn = min(2, m.reviewBtn+1)
+		m.reviewBtn = min(len(winReviewButtons)-1, m.reviewBtn+1)
+	case "up", "k", "down", "j":
+		m, _ = m.scrollKey(key)
 	case "esc":
 		return m.backWithTrans()
 	case "enter":
-		switch m.reviewBtn {
-		case 2:
+		if m.reviewBtn == len(winReviewButtons)-1 {
 			return m.backWithTrans()
-		default:
-			return m.beginWindows()
 		}
+		return m.beginWindows()
 	}
 	return m, nil
 }
@@ -619,6 +622,7 @@ func (m Model) viewWinReview(b *strings.Builder, st palette.Styles) {
 		b.WriteString(st.Muted.Render("WSL       ") + st.Normal.Render(wslVal) + "\n")
 		b.WriteString(st.Muted.Render("Distro    ") + st.Title.Render(distroVal) + "\n")
 		b.WriteString(st.Muted.Render("Theme     ") + st.Normal.Render(string(man.Theme)) + "\n")
+		b.WriteString(st.Muted.Render("Prompt    ") + st.Normal.Render(string(man.Prompt)) + "\n")
 		b.WriteString(st.Muted.Render("Terminal  ") + st.Normal.Render(termVal) + "\n\n")
 		if man.Family != "powershell" {
 			section("LINUX")
@@ -627,7 +631,7 @@ func (m Model) viewWinReview(b *strings.Builder, st palette.Styles) {
 			b.WriteString(st.StatusGlyph(palette.StatusOK) + st.SurfaceBg.Render(" ") + st.Normal.Render("same window, same theme") + "\n")
 			b.WriteString(st.StatusGlyph(palette.StatusSkip) + st.SurfaceBg.Render(" ") + st.Muted.Render("no passwords or tokens are carried") + "\n\n")
 		}
-		b.WriteString(st.Muted.Render("Next time") + "\n")
+		b.WriteString(markPin + st.Muted.Render("Next time") + "\n")
 		b.WriteString(st.InfoStyle.Render(m.nextTimeCommand()) + "\n\n")
 		m.writeReviewButtons(b, st)
 		return
@@ -639,8 +643,17 @@ func (m Model) viewWinReview(b *strings.Builder, st palette.Styles) {
 	b.WriteString("\n" + st.Muted.Render(m.tr.HelpWinReview))
 }
 
+// The Windows phases have no dry run, so its review does not offer one.
+var (
+	reviewButtons    = []string{"Install", "Dry run", "Back"}
+	winReviewButtons = []string{"Install", "Back"}
+)
+
 func (m Model) writeReviewButtons(b *strings.Builder, st palette.Styles) {
-	labels := []string{"Install", "Dry run", "Back"}
+	labels := reviewButtons
+	if m.win {
+		labels = winReviewButtons
+	}
 	var parts []string
 	for i, lbl := range labels {
 		txt := "[ " + lbl + " ]"
@@ -695,23 +708,26 @@ func (m Model) writeChecks(b *strings.Builder, st palette.Styles, items []checkI
 		}
 		line := box + " " + items[i].label
 		if i == m.cur {
-			b.WriteString(st.Selected.Render("➜ "+line) + "\n")
+			b.WriteString(markFocus + st.Selected.Render("➜ "+line) + "\n")
 		} else {
 			b.WriteString(st.Normal.Render("  "+line) + "\n")
 		}
 		if i == m.cur && items[i].desc != "" {
-			b.WriteString(st.Muted.Render("      "+items[i].desc) + "\n")
+			b.WriteString(markFocus + st.Muted.Render("      "+items[i].desc) + "\n")
 		}
 	}
 }
 
 func (m Model) writeOption(b *strings.Builder, st palette.Styles, selected bool, title, desc string) {
 	if selected {
-		b.WriteString(st.Selected.Render("➜ "+title) + "\n")
+		b.WriteString(markFocus + st.Selected.Render("➜ "+title) + "\n")
 	} else {
 		b.WriteString(st.Normal.Render("  "+title) + "\n")
 	}
 	if desc != "" {
+		if selected {
+			b.WriteString(markFocus)
+		}
 		b.WriteString(st.Muted.Render("    "+desc) + "\n")
 	}
 }

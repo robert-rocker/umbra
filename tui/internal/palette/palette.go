@@ -8,10 +8,12 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/robert-rocker/umbra/pkg/umbra"
 )
 
@@ -528,12 +530,8 @@ func (st Styles) PanelKindBox(kind PanelKind, title string, lines []string, w, h
 	var top strings.Builder
 	top.WriteString(paintBorder(0, tl))
 	titleText := ""
-	if strings.TrimSpace(title) != "" {
-		titleText = " " + strings.TrimSpace(title) + " "
-		if len([]rune(titleText)) > innerW-2 {
-			r := []rune(titleText)
-			titleText = string(r[:max(0, innerW-3)]) + "… "
-		}
+	if title = strings.Join(strings.Fields(cleanText(title)), " "); title != "" {
+		titleText = " " + ansi.Truncate(title, max(1, innerW-4), "…") + " "
 	}
 	titleFg := "fg"
 	titleBold := true
@@ -556,17 +554,17 @@ func (st Styles) PanelKindBox(kind PanelKind, title string, lines []string, w, h
 	rows = append(rows, top.String())
 
 	// Body rows (exact innerH rows, exact innerW width on st.Surface).
+	lines = CleanLines(lines)
 	padRow := st.SurfaceBg
 	for rowIdx := 0; rowIdx < innerH; rowIdx++ {
 		content := ""
 		if rowIdx < len(lines) {
 			content = lines[rowIdx]
 		}
-		visW := lipgloss.Width(content)
-		if visW < innerW {
+		content = st.onSurface(truncateVisible(content, innerW))
+		// A cut wide glyph leaves the row one cell short, so the padding is measured after it.
+		if visW := lipgloss.Width(content); visW < innerW {
 			content += padRow.Render(strings.Repeat(" ", innerW-visW))
-		} else if visW > innerW {
-			content = truncateVisible(content, innerW)
 		}
 		rightIdx := w + rowIdx
 		leftIdx := 2*(w+h-2) - 1 - rowIdx
@@ -596,10 +594,10 @@ func (st Styles) InputBox(value string, w int, borderRole string, showCursor boo
 	top := bStyle.Render("╭" + strings.Repeat("─", inner) + "╮")
 	bot := bStyle.Render("╰" + strings.Repeat("─", inner) + "╯")
 
-	shown := value
+	shown := cleanText(value)
 	maxVal := max(1, inner-3)
-	if r := []rune(shown); len(r) > maxVal {
-		shown = string(r[len(r)-maxVal:])
+	if over := lipgloss.Width(shown) - maxVal; over > 0 {
+		shown = ansi.TruncateLeft(shown, over, "") // the end, where the person types, stays visible
 	}
 	cur := ""
 	curW := 0
@@ -730,7 +728,86 @@ func truncateVisible(s string, maxW int) string {
 	if lipgloss.Width(s) <= maxW {
 		return s
 	}
-	return lipgloss.NewStyle().MaxWidth(maxW).Render(s)
+	return ansi.Truncate(s, maxW, "")
+}
+
+// CleanLines makes lines safe to draw one per row: it splits every "\n", drops carriage returns
+// and other control characters, expands tabs and replaces the glyphs whose width depends on the
+// font (Nerd Font's private use area), so a row is always as wide as it measures.
+func CleanLines(lines []string) []string {
+	out := make([]string, 0, len(lines))
+	for _, l := range lines {
+		for _, part := range strings.Split(l, "\n") {
+			out = append(out, cleanText(part))
+		}
+	}
+	return out
+}
+
+func cleanText(s string) string {
+	if strings.IndexFunc(s, func(r rune) bool { return (r < ' ' && r != '\x1b') || r == 0x7f || isPrivateUse(r) }) < 0 {
+		return s
+	}
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case r == '\t':
+			b.WriteString("    ")
+		case r == '\x1b':
+			b.WriteRune(r)
+		case r < ' ' || r == 0x7f:
+		case r == 0xE0B6:
+			b.WriteRune('◖')
+		case r == 0xE0B4:
+			b.WriteRune('◗')
+		case isPrivateUse(r):
+			b.WriteByte('*')
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+func isPrivateUse(r rune) bool {
+	return (r >= 0xE000 && r <= 0xF8FF) || (r >= 0xF0000 && r <= 0x10FFFD)
+}
+
+// onSurface keeps st.Surface behind the whole row: a styled span ends with a reset, which would
+// leave the unstyled text after it on the terminal's own background.
+func (st Styles) onSurface(s string) string {
+	set, _, ok := strings.Cut(st.SurfaceBg.Render("x"), "x")
+	if !ok || set == "" || s == "" {
+		return s
+	}
+	s = strings.ReplaceAll(s, "\x1b[0m", "\x1b[m")
+	return set + strings.ReplaceAll(s, "\x1b[m", "\x1b[m"+set) + "\x1b[m"
+}
+
+// hangRe is what continuation lines of a wrapped row are indented by: its indentation, cursor
+// and check or radio mark.
+var hangRe = regexp.MustCompile(`^\s*(?:(?:➜|›|-) )?\s*(?:[(\[].[)\]] )?`)
+
+// WrapLine wraps one styled row to w columns; the rows after the first hang under its text.
+func WrapLine(s string, w int) []string {
+	if w < 1 || lipgloss.Width(s) <= w {
+		return []string{s}
+	}
+	hang := lipgloss.Width(hangRe.FindString(ansi.Strip(s)))
+	if hang > w/2 {
+		hang = 0
+	}
+	// A hyphen is a place to break for the wrapper: not in a flag of a command on screen.
+	const hold = "\u2011"
+	rows := strings.Split(lipgloss.Wrap(strings.ReplaceAll(ansi.TruncateLeft(s, hang, ""), "-", hold), w-hang, " "), "\n")
+	rows[0] = ansi.Truncate(s, hang, "") + rows[0]
+	for i := 1; i < len(rows); i++ {
+		rows[i] = strings.Repeat(" ", hang) + strings.TrimLeft(rows[i], " ")
+	}
+	for i := range rows {
+		rows[i] = strings.ReplaceAll(rows[i], hold, "-")
+	}
+	return rows
 }
 
 func gradientSteps(stops [3]string, n int) []string {

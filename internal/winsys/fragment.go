@@ -197,6 +197,15 @@ func FragmentWithUser(distro, user string, variant umbra.ThemeVariant, face stri
 // (omitting "name" so no duplicate profile is created and the distro icon is preserved).
 // For "powershell", it emits a standalone "Umbra · PowerShell 7" profile.
 func FragmentWithGUIDs(distro, user string, variant umbra.ThemeVariant, face string, guids []string) ([]byte, error) {
+	return fragment(distro, user, variant, face, guids, PowerShellCommandline(ScriptPolicy{}))
+}
+
+// PowerShellFragment builds the "Umbra · PowerShell 7" fragment for a host with policy.
+func PowerShellFragment(variant umbra.ThemeVariant, face string, policy ScriptPolicy) ([]byte, error) {
+	return fragment("powershell", "", variant, face, nil, PowerShellCommandline(policy))
+}
+
+func fragment(distro, user string, variant umbra.ThemeVariant, face string, guids []string, pwsh string) ([]byte, error) {
 	tm, err := tokens.Parse(brand.TokensJSON)
 	if err != nil {
 		return nil, err
@@ -222,7 +231,7 @@ func FragmentWithGUIDs(distro, user string, variant umbra.ThemeVariant, face str
 	if distro == "powershell" {
 		doc.Profiles = []fragmentProfile{{
 			Name:        "Umbra · PowerShell 7",
-			Commandline: "pwsh.exe -NoLogo",
+			Commandline: pwsh,
 			ColorScheme: scheme,
 			Font:        fragmentFont{Face: face},
 		}}

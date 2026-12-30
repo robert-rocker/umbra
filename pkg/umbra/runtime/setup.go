@@ -60,7 +60,7 @@ func (e *engine) Setup(m umbra.SetupManifest, opts umbra.SetupOptions, emit umbr
 	run := &stageRun{e: e, env: env, plan: plan, opts: umbra.ApplyOptions{DryRun: opts.DryRun}, emit: logEmit,
 		user: m.User, password: opts.Secrets.UserPassword, shell: m.Shell, setup: true, prev: prev,
 		aiTools: aiToolIDs(e.bundle.Tools.Tools, sel.Tools), mdSources: m.AI.MDSources,
-		orchestrator: m.Agents.Orchestrator, jiraToken: opts.Secrets.JiraToken, jiraEmail: opts.Secrets.JiraEmail,
+		orchestrator: m.Agents.Orchestrator, orchestratorLater: m.Agents.Later, jiraToken: opts.Secrets.JiraToken, jiraEmail: opts.Secrets.JiraEmail,
 		logins: m.Logins, login: opts.Login, mode: sel.Mode, envNow: e.detectEnv, toolIDs: sel.Tools}
 	ctx := opts.Context
 	if ctx == nil {
@@ -95,6 +95,7 @@ func (e *engine) Setup(m umbra.SetupManifest, opts umbra.SetupOptions, emit umbr
 		}
 		defer session.Stop()
 		run.rootWorkDone = session.Stop
+		run.runner = session.Commands()
 	}
 	// Root runs detect and user and hands the rest to the user, unless --until stops at user.
 	handoff := rootRun && !opts.DryRun && (opts.Until == "" || stageRank(opts.Until) > stageRank(umbra.StageUser))

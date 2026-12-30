@@ -85,7 +85,16 @@ type Strings struct {
 	SourcesAgent    string
 	SourcesInvalid  string
 	AgentsTitle     string
-	AgentsOrch      string
+	AgentsNow       string
+	AgentsNowDesc   string
+	AgentsLater     string
+	AgentsLaterDesc string
+	AgentsSkip      string
+	AgentsSkipDesc  string
+	OrchLater       string
+	PromptLine      string
+	PreparingPlan   string
+	Starting        string
 	AgentsJira      string
 	AgentsEmail     string
 	AgentsToken     string
@@ -170,7 +179,7 @@ func For(lang Lang) Strings {
 			LuxDesc:       "Variante clara de alto contraste (#F7F5FE).",
 			PromptTitle:   "Elige un estilo de prompt Starship",
 			EclipseDesc:   "Cabina de 2 líneas con marco grueso (┏━ / ┗━).",
-			ZenDesc:       "Minimalista sin marco: directorio, git y ❯.",
+			ZenDesc:       "Minimalista, como Pure: ruta, git y duración; debajo, ❯.",
 			CapsuleDesc:   "Cápsulas redondeadas con Nerd Font.",
 			OrbitDesc:     "Una línea compacta con insignia [work]/[personal].",
 			ReviewTitle:   "Revisión del plan determinista",
@@ -197,7 +206,7 @@ func For(lang Lang) Strings {
 			UserConfirm:     "Repite la contraseña",
 			UserNameInvalid: "Nombre de usuario no válido: %v",
 			PasswordEmpty:   "La contraseña no puede estar vacía.",
-			PasswordMatch:   "Las contraseñas no coinciden.",
+			PasswordMatch:   "Las contraseñas no coinciden. Escríbelas de nuevo.",
 			PasswordOneLine: "La contraseña debe ser una sola línea.",
 			ShellTitle:      "Elige tu shell de inicio de sesión",
 			ProfileTitle:    "Elige un perfil de herramientas",
@@ -213,7 +222,16 @@ func For(lang Lang) Strings {
 			SourcesAgent:    "Agente",
 			SourcesInvalid:  "Fuente no válida: usa una URL https, una ruta local, gist:<id> o repo:<propietario>/<repo>/<ruta>.",
 			AgentsTitle:     "Agentes",
-			AgentsOrch:      "Instalar y sincronizar el Orchestrator",
+			AgentsNow:       "Configurar y sincronizar el Orchestrator ahora",
+			AgentsNowDesc:   "Ejecuta uv sync y comprueba la instalación. Las credenciales de JIRA son opcionales.",
+			AgentsLater:     "Instalar ahora, sincronizar y configurar después",
+			AgentsLaterDesc: "Copia los archivos y no espera nada más; el informe final da los comandos.",
+			AgentsSkip:      "Omitir el Orchestrator",
+			AgentsSkipDesc:  "Se puede añadir más tarde con umbra setup.",
+			OrchLater:       "después",
+			PromptLine:      "Estilo de prompt: %s",
+			PreparingPlan:   "Preparando el plan…",
+			Starting:        "Iniciando…",
 			AgentsJira:      "Credenciales de JIRA (opcionales: deja vacío para omitir)",
 			AgentsEmail:     "Correo de JIRA",
 			AgentsToken:     "Token de JIRA",
@@ -231,7 +249,7 @@ func For(lang Lang) Strings {
 			SaveFailed:      "No se pudo guardar el manifiesto: %v",
 			PlanFailed:      "No se pudo calcular el plan: %v",
 			HelpTicks:       "↑/↓ mover · Espacio marcar · Enter continuar · Esc atrás · q salir",
-			HelpText:        "Enter siguiente · Esc atrás · Ctrl+C salir",
+			HelpText:        "Enter siguiente · Shift+Tab o Esc atrás · Ctrl+C salir",
 			HelpSources:     "Enter añade o continúa · Tab cambia de agente · Ctrl+X quita la última · Esc atrás",
 			HelpSudo:        "Enter confirma · Esc atrás · Ctrl+C salir",
 
@@ -294,7 +312,7 @@ func For(lang Lang) Strings {
 		LuxDesc:       "High-contrast light variant (#F7F5FE).",
 		PromptTitle:   "Choose a Starship prompt style",
 		EclipseDesc:   "Heavy 2-line cockpit frame (┏━ / ┗━).",
-		ZenDesc:       "Minimal frameless: directory, git, and ❯.",
+		ZenDesc:       "Minimal, like Pure: path, git and duration, then ❯.",
 		CapsuleDesc:   "Rounded pill badges with Nerd Font glyphs.",
 		OrbitDesc:     "Single-line high-density with [work]/[personal] badge.",
 		ReviewTitle:   "Deterministic plan review",
@@ -321,7 +339,7 @@ func For(lang Lang) Strings {
 		UserConfirm:     "Repeat the password",
 		UserNameInvalid: "Invalid user name: %v",
 		PasswordEmpty:   "The password cannot be empty.",
-		PasswordMatch:   "The passwords do not match.",
+		PasswordMatch:   "The passwords do not match. Type both again.",
 		PasswordOneLine: "The password must be one line.",
 		ShellTitle:      "Choose your login shell",
 		ProfileTitle:    "Choose a tool profile",
@@ -337,7 +355,16 @@ func For(lang Lang) Strings {
 		SourcesAgent:    "Agent",
 		SourcesInvalid:  "Not a valid source: use an https URL, a local path, gist:<id> or repo:<owner>/<repo>/<path>.",
 		AgentsTitle:     "Agents",
-		AgentsOrch:      "Install and sync the Orchestrator",
+		AgentsNow:       "Set up and sync the Orchestrator now",
+		AgentsNowDesc:   "Runs uv sync and checks the install. JIRA credentials are optional.",
+		AgentsLater:     "Install now, sync and configure later",
+		AgentsLaterDesc: "Copies its files and waits for nothing else; the final report gives the commands.",
+		AgentsSkip:      "Skip the Orchestrator",
+		AgentsSkipDesc:  "You can add it later with umbra setup.",
+		OrchLater:       "later",
+		PromptLine:      "Prompt: %s",
+		PreparingPlan:   "Preparing plan…",
+		Starting:        "Starting…",
 		AgentsJira:      "JIRA credentials (optional: leave empty to skip)",
 		AgentsEmail:     "JIRA email",
 		AgentsToken:     "JIRA token",
@@ -355,7 +382,7 @@ func For(lang Lang) Strings {
 		SaveFailed:      "Could not save the manifest: %v",
 		PlanFailed:      "Could not compute the plan: %v",
 		HelpTicks:       "↑/↓ move · Space tick · Enter continue · Esc back · q quit",
-		HelpText:        "Enter next · Esc back · Ctrl+C quit",
+		HelpText:        "Enter next · Shift+Tab or Esc back · Ctrl+C quit",
 		HelpSources:     "Enter adds or continues · Tab switches agent · Ctrl+X drops the last · Esc back",
 		HelpSudo:        "Enter confirms · Esc back · Ctrl+C quit",
 

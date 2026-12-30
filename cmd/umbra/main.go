@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
+	"slices"
 	"strings"
 
 	"github.com/robert-rocker/umbra/pkg/umbra"
@@ -174,6 +176,13 @@ func runApply(args []string, stdout, stderr io.Writer, newEng engineFactory) int
 		return 1
 	}
 
+	if !*dryRun && !*skipPackages {
+		if plan, err := eng.Plan(sel); err == nil && applyNeedsSudo(plan) {
+			// The engine's sudo never asks on the terminal: ask here, where nothing is drawn over.
+			// Without a password the packages fail with sudo's own message.
+			_ = askSudo(stderr)
+		}
+	}
 	res, err := eng.Apply(sel, umbra.ApplyOptions{
 		DryRun:        *dryRun,
 		Force:         *force,
@@ -192,6 +201,22 @@ func runApply(args []string, stdout, stderr io.Writer, newEng engineFactory) int
 	fmt.Fprintf(stdout, "Apply complete (dry_run=%v): packages=%d tools=%d configs_changed=%d configs_unchanged=%d backed_up=%d os_hooks=%d\n",
 		res.DryRun, res.PackagesInstalled, res.ToolsInstalled, res.ConfigsChanged, res.ConfigsUnchanged, res.ConfigsBackedUp, res.OSHooksChanged)
 	return 0
+}
+
+// applyNeedsSudo reports whether plan installs a system package, as someone who is not root on
+// Linux, with no sudo credentials at hand.
+func applyNeedsSudo(plan umbra.Plan) bool {
+	env := plan.Environment
+	return env.OS == umbra.OSLinux && !env.IsRoot && !env.SudoCached && slices.ContainsFunc(plan.Actions, func(a umbra.Action) bool {
+		return a.Kind == umbra.ActionInstallPackage && !a.NoOp
+	})
+}
+
+// askSudo has sudo ask for the password on the terminal and keep it for the run. Tests replace it.
+var askSudo = func(stderr io.Writer) error {
+	c := exec.Command("sudo", "-v")
+	c.Stdin, c.Stdout, c.Stderr = os.Stdin, stderr, stderr
+	return c.Run()
 }
 
 func runUninstall(args []string, stdout, stderr io.Writer, newEng engineFactory) int {

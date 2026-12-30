@@ -33,6 +33,7 @@ type rootRunner struct {
 	userOut string
 	userErr error
 	panics  bool
+	noGrant bool // the user's `sudo -n true` fails with the grant in place
 	// first runs before the first command.
 	first func()
 	// onRunuser runs when the child is started.
@@ -55,8 +56,8 @@ func (f *rootRunner) RunInput(ctx context.Context, stdin, name string, args ...s
 	f.stdin = append(f.stdin, stdin)
 	// A package manager runs through sudo unless the tests run as root: fail it either way.
 	failed := name
-	if name == "sudo" && len(args) > 0 {
-		failed = args[0]
+	if name == "sudo" && len(args) > 1 { // sudo -n <command>
+		failed = args[1]
 	}
 	if f.fail[name] || f.fail[failed] {
 		// As ExecRunner: the command and its output, never stdin.
@@ -73,6 +74,12 @@ func (f *rootRunner) RunInput(ctx context.Context, stdin, name string, args ...s
 		}
 		f.exist[args[len(args)-1]] = true
 	case "runuser":
+		if strings.HasSuffix(cmd, " -- sudo -n true") {
+			if f.noGrant {
+				return "", errors.New("sudo: a password is required")
+			}
+			return "", nil
+		}
 		if !slices.Contains(args, "--secrets-stdin") {
 			// A parent-side command run as the user (asUser): not the child.
 			if f.onUserCmd != nil {
@@ -488,7 +495,7 @@ func TestRootUntilUserDoesNotHandOver(t *testing.T) {
 	if st[umbra.StageUser] != umbra.StageOK || st[umbra.StageBase] != umbra.StageNotRun {
 		t.Fatalf("stages = %v", st)
 	}
-	if _, err := os.Stat(filepath.Join(s.root, "etc", "sudoers.d", "umbra-setup-robert")); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(filepath.Join(s.root, "etc", "sudoers.d", "zz-umbra-setup-robert")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("a grant without a handoff: %v", err)
 	}
 
