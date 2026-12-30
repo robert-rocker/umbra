@@ -875,8 +875,19 @@ func (m Model) viewFailed(b *strings.Builder, st palette.Styles) {
 	b.WriteString(st.StatusChip(palette.StatusError) + st.SurfaceBg.Render("  ") +
 		st.Title.Render(fmt.Sprintf("Stopped at %s (%d of %d).", failedStage, stageIdx, max(1, len(m.rows)))) + "\n\n")
 
+	maxW := max(24, m.activeLayout().L.CW-14)
 	row := func(k, v string, valStyle lipgloss.Style) {
-		b.WriteString(st.Muted.Render(fmt.Sprintf("%-14s", k)) + valStyle.Render(clip(v, max(24, m.activeLayout().L.CW-14))) + "\n")
+		lines := wrapWords(v, maxW)
+		if len(lines) == 0 {
+			lines = []string{""}
+		}
+		for i, line := range lines {
+			label := ""
+			if i == 0 {
+				label = k
+			}
+			b.WriteString(st.Muted.Render(fmt.Sprintf("%-14s", label)) + valStyle.Render(line) + "\n")
+		}
 	}
 	row("What happened", reason, st.Normal)
 	row("Why", "The step returned a non-zero exit or network failure. Earlier steps remain intact.", st.Normal)
@@ -889,6 +900,45 @@ func (m Model) viewFailed(b *strings.Builder, st palette.Styles) {
 	if m.copiedNotice != "" {
 		b.WriteString("\n" + st.StatusGlyph(palette.StatusOK) + st.SurfaceBg.Render(" ") + st.OK.Render(m.copiedNotice) + "\n")
 	}
+}
+
+func wrapWords(s string, maxW int) []string {
+	if maxW <= 0 || len([]rune(s)) <= maxW {
+		return []string{s}
+	}
+	var out []string
+	var cur strings.Builder
+	curLen := 0
+	flush := func() {
+		if curLen > 0 {
+			out = append(out, cur.String())
+			cur.Reset()
+			curLen = 0
+		}
+	}
+	for _, w := range strings.Fields(s) {
+		wr := []rune(w)
+		if curLen > 0 && curLen+1+len(wr) <= maxW {
+			cur.WriteByte(' ')
+			cur.WriteString(w)
+			curLen += 1 + len(wr)
+			continue
+		}
+		flush()
+		for len(wr) > maxW {
+			out = append(out, string(wr[:maxW]))
+			wr = wr[maxW:]
+		}
+		if len(wr) > 0 {
+			cur.WriteString(string(wr))
+			curLen = len(wr)
+		}
+	}
+	flush()
+	if len(out) == 0 {
+		return []string{""}
+	}
+	return out
 }
 
 func (m Model) failureDetails() (stage string, idx int, reason string) {

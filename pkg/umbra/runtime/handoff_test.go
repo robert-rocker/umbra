@@ -121,7 +121,7 @@ func TestHandoffMergesTheChildsReport(t *testing.T) {
 		}
 	}
 	h := s.home
-	wantArgv := "runuser -u robert -- env -i HOME=" + h + " USER=robert LOGNAME=robert PATH=" + h + "/.local/bin:/usr/local/bin:/usr/bin:/bin " +
+	wantArgv := "runuser -u robert -- env -i HOME=" + h + " USER=robert LOGNAME=robert PATH=" + h + "/.local/bin:" + h + "/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin " +
 		h + "/.local/bin/umbra setup --manifest " + filepath.Join(h, ".config", "umbra", "manifest.json") +
 		" --events --until agents --secrets-stdin --handoff-child --mode personal"
 	if r.calls[i] != wantArgv {

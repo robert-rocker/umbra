@@ -129,6 +129,41 @@ checksum_source = "mise-versions"
 url = "https://github.com/aristocratos/btop/releases/download/v1.4.8/btop-x86_64-unknown-linux-musl.tar.gz"
 url_api = "https://api.github.com/repos/aristocratos/btop/releases/assets/674452462"
 
+[[tools.claude]]
+version = "2.1.358"
+backend = "aqua:anthropics/claude-code"
+specifiers = ["latest"]
+
+[tools.claude."platforms.linux-arm64"]
+checksum = "sha256:8c9d329420ad10ea5086dabec1edccaa18233c9fdcc76b61c575c499fcc23f97"
+checksum_source = "mise-versions"
+url = "https://github.com/anthropics/claude-code/releases/download/v2.1.358/claude-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/anthropics/claude-code/releases/assets/931989309"
+
+[tools.claude."platforms.linux-x64"]
+checksum = "sha256:cbf003942505c24e9974011e5b06e8228db7fda790ec46d0853a9ddddd59a476"
+checksum_source = "mise-versions"
+url = "https://github.com/anthropics/claude-code/releases/download/v2.1.358/claude-linux-x64.tar.gz"
+url_api = "https://api.github.com/repos/anthropics/claude-code/releases/assets/931990168"
+
+[tools.claude."platforms.macos-arm64"]
+checksum = "sha256:8e18217dee1a4890d9fac566072994e890bf50ce102fc1b87ed73d03b9b849e3"
+checksum_source = "mise-versions"
+url = "https://github.com/anthropics/claude-code/releases/download/v2.1.358/claude-darwin-arm64.tar.gz"
+url_api = "https://api.github.com/repos/anthropics/claude-code/releases/assets/931987919"
+
+[tools.claude."platforms.macos-x64"]
+checksum = "sha256:86c53ffcdc714d548160d9ea80f9e3ab59bb5cb7b8d2d16102b7922098b8b02e"
+checksum_source = "mise-versions"
+url = "https://github.com/anthropics/claude-code/releases/download/v2.1.358/claude-darwin-x64.tar.gz"
+url_api = "https://api.github.com/repos/anthropics/claude-code/releases/assets/931988254"
+
+[tools.claude."platforms.windows-x64"]
+checksum = "sha256:34de6a383837fa579f7a1042c21f5bfab9ec5659d4c918c8f0a3800fa27c4ea7"
+checksum_source = "mise-versions"
+url = "https://github.com/anthropics/claude-code/releases/download/v2.1.358/claude-win32-x64.zip"
+url_api = "https://api.github.com/repos/anthropics/claude-code/releases/assets/931991558"
+
 [[tools.delta]]
 version = "0.25.0"
 backend = "aqua:dandavison/delta"
@@ -358,38 +393,38 @@ url_api = "https://api.github.com/repos/cli/cli/releases/assets/892606619"
 provenance = "github-attestations"
 
 [[tools.glow]]
-version = "3.1.0"
+version = "3.1.1"
 backend = "aqua:charmbracelet/glow"
 specifiers = ["latest"]
 
 [tools.glow."platforms.linux-arm64"]
-checksum = "sha256:909b02376eafd60480e19b2549aded0ee7e5533c438aa0bdabafcb144bc16991"
-url = "https://github.com/charmbracelet/glow/releases/download/v3.1.0/glow_3.1.0_Linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/charmbracelet/glow/releases/assets/816452078"
+checksum = "sha256:d3d0bccc7de6790e5e8d0257e30b383e3c5601e785ef69b7174cae88cb78b0b2"
+url = "https://github.com/charmbracelet/glow/releases/download/v3.1.1/glow_3.1.1_Linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/charmbracelet/glow/releases/assets/962495648"
 provenance = "cosign"
 
 [tools.glow."platforms.linux-x64"]
-checksum = "sha256:cd7d25a9dda31e658b543b22628838f84fb4752d531ddbef882c3ef8133096d7"
-url = "https://github.com/charmbracelet/glow/releases/download/v3.1.0/glow_3.1.0_Linux_x86_64.tar.gz"
-url_api = "https://api.github.com/repos/charmbracelet/glow/releases/assets/816452206"
+checksum = "sha256:0eafdea6f82368a37e988c55c27def515bc04665c83192d1099a9029a879525d"
+url = "https://github.com/charmbracelet/glow/releases/download/v3.1.1/glow_3.1.1_Linux_x86_64.tar.gz"
+url_api = "https://api.github.com/repos/charmbracelet/glow/releases/assets/962495651"
 provenance = "cosign"
 
 [tools.glow."platforms.macos-arm64"]
-checksum = "sha256:83b9436168493e5bf11b544f17282c1dee7ae68a0048e0d684813395145c9080"
-url = "https://github.com/charmbracelet/glow/releases/download/v3.1.0/glow_3.1.0_Darwin_arm64.tar.gz"
-url_api = "https://api.github.com/repos/charmbracelet/glow/releases/assets/816452070"
+checksum = "sha256:d6c77529f9622dc914e8408592e6ef316fe0baaa657be2faa0caa60529a7ffe9"
+url = "https://github.com/charmbracelet/glow/releases/download/v3.1.1/glow_3.1.1_Darwin_arm64.tar.gz"
+url_api = "https://api.github.com/repos/charmbracelet/glow/releases/assets/962495663"
 provenance = "cosign"
 
 [tools.glow."platforms.macos-x64"]
-checksum = "sha256:a4e47dc3b017558d9da5b6c74908e6ccb535c13d979feaca1bfc93a1cccdde78"
-url = "https://github.com/charmbracelet/glow/releases/download/v3.1.0/glow_3.1.0_Darwin_x86_64.tar.gz"
-url_api = "https://api.github.com/repos/charmbracelet/glow/releases/assets/816452199"
+checksum = "sha256:b80d3e9f907b3c5a383a7c5b5f22bf6596f65b90211ada50ca99b4e55c2841c6"
+url = "https://github.com/charmbracelet/glow/releases/download/v3.1.1/glow_3.1.1_Darwin_x86_64.tar.gz"
+url_api = "https://api.github.com/repos/charmbracelet/glow/releases/assets/962495916"
 provenance = "cosign"
 
 [tools.glow."platforms.windows-x64"]
-checksum = "sha256:343b25c1d1942b42713822a5fcfdfe39fba2eb9059e190729c5d45e0307990ff"
-url = "https://github.com/charmbracelet/glow/releases/download/v3.1.0/glow_3.1.0_Windows_x86_64.zip"
-url_api = "https://api.github.com/repos/charmbracelet/glow/releases/assets/816452077"
+checksum = "sha256:af5dd88ac140a36bbcd5810b239fd3de09ea33cc85e1aec425f870fdca961c95"
+url = "https://github.com/charmbracelet/glow/releases/download/v3.1.1/glow_3.1.1_Windows_x86_64.zip"
+url_api = "https://api.github.com/repos/charmbracelet/glow/releases/assets/962495656"
 provenance = "cosign"
 
 [[tools.helm]]
@@ -606,12 +641,6 @@ url = "https://nodejs.org/dist/v26.15.1/node-v26.15.1-darwin-x64.tar.gz"
 [tools.node."platforms.windows-x64"]
 checksum = "sha256:d2547f11d5f9b9d227c73ae32ce7c47ea9acfdf1fe77421268909c5e0c37de1e"
 url = "https://nodejs.org/dist/v26.15.1/node-v26.15.1-win-x64.zip"
-
-[[tools."npm:@anthropic-ai/claude-code"]]
-version = "2.1.358"
-aube = { path = ".mise/locks/npm-anthropic-ai-claude-code/2.1.358", digest = "sha256:79d54b09087d8c45c3b18673ee90332777337adebe73bfcdcfbb99d4a0dd26bc" }
-backend = "npm:@anthropic-ai/claude-code"
-specifiers = ["latest"]
 
 [[tools."npm:@github/copilot"]]
 version = "1.0.129"

@@ -197,7 +197,7 @@ type handoffIn struct {
 func childArgs(acct sysuser.Account, manifest string, mode umbra.Mode, until umbra.StageName, resume bool) []string {
 	h, u := acct.Home, acct.Name
 	args := []string{"-u", u, "--", "env", "-i", "HOME=" + h, "USER=" + u, "LOGNAME=" + u,
-		"PATH=" + h + "/.local/bin:/usr/local/bin:/usr/bin:/bin",
+		"PATH=" + h + "/.local/bin:" + h + "/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin",
 		h + "/.local/bin/umbra", "setup", "--manifest", manifest}
 	if resume {
 		args = append(args, "--resume")
@@ -378,4 +378,13 @@ func (u userRunner) RunInput(ctx context.Context, stdin, name string, args ...st
 	return providers.RunInput(u.r, ctx, stdin, "runuser", u.argv(name, args)...)
 }
 
-func (u userRunner) LookPath(cmd string) bool { return u.r.LookPath(cmd) }
+func (u userRunner) LookPath(cmd string) bool {
+	if u.home != "" && cmd != "" && !strings.ContainsRune(cmd, filepath.Separator) {
+		for _, dir := range []string{filepath.Join(u.home, ".local", "bin"), filepath.Join(u.home, ".local", "share", "mise", "shims")} {
+			if fi, err := os.Stat(filepath.Join(dir, cmd)); err == nil && !fi.IsDir() {
+				return true
+			}
+		}
+	}
+	return u.r.LookPath(cmd)
+}

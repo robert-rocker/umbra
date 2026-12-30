@@ -166,10 +166,11 @@ func tick() tea.Cmd {
 	return tea.Tick(time.Second, func(t time.Time) tea.Msg { return tickMsg(t) })
 }
 
-// ghLoginExec wraps interactive `gh auth login` so declining stops immediately without entering
-// `gh`'s device-code flow, avoids `gh`'s confusing Git-credential sub-prompt by running
-// `gh auth setup-git` after OAuth succeeds, and provides a Windows browser opener on WSL.
-type ghLoginExec struct {
+// interactiveLoginExec wraps interactive CLI logins (gh, claude, copilot, opencode) so the user
+// can cleanly decline before launching OAuth/device-code flows, cancel mid-login with Ctrl+C
+// without failing setup, and open the Windows browser on WSL when xdg-open/wslview are absent.
+type interactiveLoginExec struct {
+	id     string
 	argv   []string
 	stdin  io.Reader
 	stdout io.Writer
@@ -177,11 +178,26 @@ type ghLoginExec struct {
 	runCmd func(argv []string, in io.Reader, out, errOut io.Writer) error
 }
 
-func (g *ghLoginExec) SetStdin(r io.Reader)  { g.stdin = r }
-func (g *ghLoginExec) SetStdout(w io.Writer) { g.stdout = w }
-func (g *ghLoginExec) SetStderr(w io.Writer) { g.stderr = w }
+func (g *interactiveLoginExec) SetStdin(r io.Reader)  { g.stdin = r }
+func (g *interactiveLoginExec) SetStdout(w io.Writer) { g.stdout = w }
+func (g *interactiveLoginExec) SetStderr(w io.Writer) { g.stderr = w }
 
-func (g *ghLoginExec) Run() error {
+func loginDisplayName(id string) (label, hintCmd string) {
+	switch id {
+	case "gh":
+		return "GitHub", "gh auth login"
+	case "claude":
+		return "Claude Code", "claude auth login"
+	case "copilot":
+		return "GitHub Copilot", "copilot login"
+	case "opencode":
+		return "OpenCode", "opencode auth login"
+	default:
+		return id, id
+	}
+}
+
+func (g *interactiveLoginExec) Run() error {
 	out := g.stdout
 	if out == nil {
 		out = io.Discard
@@ -190,27 +206,27 @@ func (g *ghLoginExec) Run() error {
 	if errOut == nil {
 		errOut = io.Discard
 	}
-	fmt.Fprint(out, "\nUmbra · GitHub Sign-In\nAuthenticate Git & GitHub CLI in your browser now? [Y/n]: ")
+	label, hintCmd := loginDisplayName(g.id)
+	fmt.Fprintf(out, "\nUmbra · %s Sign-In\nSign in to %s now? [Y/n] (Ctrl+C anytime to skip): ", label, label)
 	if g.stdin == nil {
-		fmt.Fprintln(out, "Skipped GitHub authentication (run 'gh auth login' anytime).")
+		fmt.Fprintf(out, "Skipped %s sign-in (run '%s' anytime).\n", label, hintCmd)
 		return errors.New("skipped by user")
 	}
 	line, err := bufio.NewReader(g.stdin).ReadString('\n')
 	if err != nil && !errors.Is(err, io.EOF) {
-		fmt.Fprintln(out, "Skipped GitHub authentication (run 'gh auth login' anytime).")
+		fmt.Fprintf(out, "Skipped %s sign-in (run '%s' anytime).\n", label, hintCmd)
 		return errors.New("skipped by user")
 	}
 	ans := strings.ToLower(strings.TrimSpace(line))
 	if errors.Is(err, io.EOF) && ans == "" {
-		fmt.Fprintln(out, "Skipped GitHub authentication (run 'gh auth login' anytime).")
+		fmt.Fprintf(out, "Skipped %s sign-in (run '%s' anytime).\n", label, hintCmd)
 		return errors.New("skipped by user")
 	}
 	if ans == "n" || ans == "no" {
-		fmt.Fprintln(out, "Skipped GitHub authentication (run 'gh auth login' anytime).")
+		fmt.Fprintf(out, "Skipped %s sign-in (run '%s' anytime).\n", label, hintCmd)
 		return errors.New("skipped by user")
 	}
 
-	prefix := ghCommandPrefix(g.argv)
 	envArgs, cleanup := wslBrowserEnvArgs()
 	if cleanup != nil {
 		defer cleanup()
@@ -223,21 +239,59 @@ func (g *ghLoginExec) Run() error {
 			return c.Run()
 		}
 	}
-	loginArgv := append(append(slices.Clone(prefix), envArgs...), "gh", "auth", "login", "--hostname", "github.com", "--web")
-	if err := runner(loginArgv, g.stdin, out, errOut); err != nil {
+
+	var runArgv []string
+	var prefix []string
+	if g.id == "gh" {
+		prefix = loginCommandPrefix(g.argv, "gh")
+		runArgv = append(append(slices.Clone(prefix), envArgs...), "gh", "auth", "login", "--hostname", "github.com", "--web")
+	} else {
+		idx := loginBinaryIndex(g.argv, g.id)
+		if idx >= 0 {
+			prefix = slices.Clone(g.argv[:idx])
+			runArgv = append(append(slices.Clone(prefix), envArgs...), g.argv[idx:]...)
+		} else {
+			runArgv = append(slices.Clone(envArgs), g.argv...)
+		}
+	}
+
+	if err := runner(runArgv, g.stdin, out, errOut); err != nil {
+		if isCancelledExit(err) {
+			fmt.Fprintf(out, "\nCancelled %s sign-in (skipped — run '%s' anytime).\n", label, hintCmd)
+			return errors.New("skipped by user")
+		}
 		return err
 	}
-	setupGitArgv := append(slices.Clone(prefix), "gh", "auth", "setup-git", "--hostname", "github.com")
-	_ = runner(setupGitArgv, g.stdin, out, errOut)
+	if g.id == "gh" {
+		setupGitArgv := append(slices.Clone(prefix), "gh", "auth", "setup-git", "--hostname", "github.com")
+		_ = runner(setupGitArgv, g.stdin, out, errOut)
+	}
 	return nil
 }
 
-// ghCommandPrefix extracts any wrapper prefix before "gh" (e.g. ["runuser", "-u", "user", "--"]).
-func ghCommandPrefix(argv []string) []string {
+func isCancelledExit(err error) bool {
+	var ee *exec.ExitError
+	if errors.As(err, &ee) && ee.ExitCode() == 130 {
+		return true
+	}
+	s := strings.ToLower(err.Error())
+	return strings.Contains(s, "signal: interrupt") || strings.Contains(s, "exit status 130")
+}
+
+// loginBinaryIndex returns the index of bin (or */bin) in argv, or -1 if absent.
+func loginBinaryIndex(argv []string, bin string) int {
 	for i, a := range argv {
-		if a == "gh" || strings.HasSuffix(a, "/gh") {
-			return slices.Clone(argv[:i])
+		if a == bin || strings.HasSuffix(a, "/"+bin) {
+			return i
 		}
+	}
+	return -1
+}
+
+// loginCommandPrefix extracts any wrapper prefix before bin (e.g. ["runuser", "-u", "user", "--", ...]).
+func loginCommandPrefix(argv []string, bin string) []string {
+	if idx := loginBinaryIndex(argv, bin); idx >= 0 {
+		return slices.Clone(argv[:idx])
 	}
 	return nil
 }
@@ -279,13 +333,20 @@ func wslBrowserEnvArgs() ([]string, func()) {
 	return []string{"env", "GH_BROWSER=" + p, "BROWSER=" + p}, func() { _ = os.Remove(p) }
 }
 
-func isGHLoginCommand(argv []string) bool {
-	for i := 0; i+2 < len(argv); i++ {
-		if (argv[i] == "gh" || strings.HasSuffix(argv[i], "/gh")) && argv[i+1] == "auth" && argv[i+2] == "login" {
-			return true
-		}
+func isInteractiveLoginCommand(id string, argv []string) bool {
+	switch id {
+	case "gh":
+		idx := loginBinaryIndex(argv, "gh")
+		return idx >= 0 && idx+2 < len(argv) && argv[idx+1] == "auth" && argv[idx+2] == "login"
+	case "claude", "opencode":
+		idx := loginBinaryIndex(argv, id)
+		return idx >= 0 && idx+2 < len(argv) && argv[idx+1] == "auth" && argv[idx+2] == "login"
+	case "copilot":
+		idx := loginBinaryIndex(argv, "copilot")
+		return idx >= 0 && idx+1 < len(argv) && argv[idx+1] == "login"
+	default:
+		return false
 	}
-	return false
 }
 
 // loginCmd runs one login as its own process on the person's terminal and answers the callback
@@ -295,8 +356,8 @@ func (m Model) loginCmd(msg loginMsg) tea.Cmd {
 		msg.reply <- fmt.Errorf("login %s: no command", msg.step.ID)
 		return nil
 	}
-	if m.execFn == nil && msg.step.ID == "gh" && isGHLoginCommand(msg.step.Command) {
-		return tea.Exec(&ghLoginExec{argv: msg.step.Command}, func(err error) tea.Msg {
+	if m.execFn == nil && isInteractiveLoginCommand(msg.step.ID, msg.step.Command) {
+		return tea.Exec(&interactiveLoginExec{id: msg.step.ID, argv: msg.step.Command}, func(err error) tea.Msg {
 			msg.reply <- err
 			return loginDoneMsg{}
 		})
