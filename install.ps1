@@ -45,7 +45,7 @@ function Invoke-UmbraWindowsInstaller {
     )
 
     $Repo = if ($env:UMBRA_REPO) { $env:UMBRA_REPO } else { "robert-rocker/umbra" }
-    $VersionTag = if ($env:UMBRA_VERSION) { $env:UMBRA_VERSION } else { "v3.0.0" }
+    $VersionTag = if ($env:UMBRA_VERSION) { $env:UMBRA_VERSION } else { "latest" }
     $DryRunMode = $ParamDryRun -or ($env:UMBRA_DRY_RUN -eq "1")
     $NoTerminalMode = $ParamNoTerminal -or ($env:UMBRA_NO_TERMINAL -eq "1")
     $NoMotion = ($env:UMBRA_NO_MOTION -eq "1") -or [bool]$env:NO_COLOR

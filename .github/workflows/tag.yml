@@ -1,0 +1,36 @@
+# A merged pull request becomes a version (ADR 0071): into main a release (vX.Y.Z), into dev a
+# release candidate (vX.Y.Z-rc.N). scripts/release-tag.sh picks the version and pushes the tag; then
+# release.yml builds it. Pull requests from forks get a read-only token here: tag those by hand
+# (docs/release/runbook.md).
+name: tag
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [main, dev]
+
+permissions:
+  contents: write # the tag
+  actions: write # start release.yml
+
+jobs:
+  tag:
+    if: github.event.pull_request.merged
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+      - name: tag the merge and start its release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # Written by the pull request's author: only ever read as variables.
+          TITLE: ${{ github.event.pull_request.title }}
+          HEAD: ${{ github.head_ref }}
+          SHA: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          tag=$(scripts/release-tag.sh "$GITHUB_BASE_REF" "$TITLE" "$HEAD" "$SHA")
+          if [ -z "$tag" ]; then echo "No release for this merge." >>"$GITHUB_STEP_SUMMARY"; exit 0; fi
+          # A tag pushed with this token starts no workflow, so start the release here.
+          gh workflow run release.yml --ref "$tag"
+          echo "Tagged \`$tag\` and started its release." >>"$GITHUB_STEP_SUMMARY"

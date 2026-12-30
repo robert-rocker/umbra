@@ -145,9 +145,11 @@ stage_install() {
 
 # release: release-dist.sh's build and package phases give the same checksums as one run, and
 # checksums follow a change made between them (signing); release.yml lists the steps in order.
+# release-tag.sh gives each kind of merge its version.
 stage_release() {
   local out
   out=$(bash scripts/test-release.sh 2>&1) || { grep FAIL -A5 <<<"$out" | head -n 20; echo "test-release.sh: $(tail -n 1 <<<"$out")"; return 1; }
+  out=$(bash scripts/test-release-tag.sh 2>&1) || { echo "test-release-tag.sh: $(grep -m 1 FAIL <<<"$out")"; return 1; }
 }
 
 # Each project runs its own checks; their lines carry the project path. ai/ is a project too (ADR

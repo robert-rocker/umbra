@@ -44,6 +44,8 @@ It never changes the PowerShell execution policy. `UMBRA_NO_TUI=1` installs `umb
 
 `UMBRA_VERSION=vX.Y.Z` installs a fixed release: a pin of `v3.0.0` or higher comes from this repository's releases, a `v2.x` pin from `umbra-bootstrapper`'s. v1 and older install with that tag's own installer, for example `curl -fsSL https://raw.githubusercontent.com/robert-rocker/umbra-bootstrapper/v1.0.0/install.sh | bash`. `UMBRA_NO_AI=1` installs the binary only.
 
+Release candidates (`vX.Y.Z-rc.N`) come from the `dev` branch: try one with `UMBRA_VERSION=vX.Y.Z-rc.N`.
+
 Or build from source (zero third-party Go dependencies in core):
 
 ```sh
