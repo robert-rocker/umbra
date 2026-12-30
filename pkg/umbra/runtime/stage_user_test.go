@@ -56,8 +56,8 @@ func (f *rootRunner) RunInput(ctx context.Context, stdin, name string, args ...s
 	f.stdin = append(f.stdin, stdin)
 	// A package manager runs through sudo unless the tests run as root: fail it either way.
 	failed := name
-	if name == "sudo" && len(args) > 0 {
-		failed = args[0]
+	if name == "sudo" && len(args) > 1 { // sudo -n <command>
+		failed = args[1]
 	}
 	if f.fail[name] || f.fail[failed] {
 		// As ExecRunner: the command and its output, never stdin.

@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	goruntime "runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -809,6 +810,9 @@ func TestInstallPS1HasTheSameBootstrap(t *testing.T) {
 // TestHandoffScriptKeepsTheTerminalClean runs the script on a machine that lacks sudo, with fakes
 // that print as much as pacman does.
 func TestHandoffScriptKeepsTheTerminalClean(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("the script runs inside the distro")
+	}
 	sh, err := exec.LookPath("sh")
 	if err != nil {
 		t.Skip("no sh")

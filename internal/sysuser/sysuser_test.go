@@ -33,8 +33,8 @@ func (f *fakeRunner) RunInput(_ context.Context, stdin, name string, args ...str
 	f.stdin = append(f.stdin, stdin)
 	// A package manager runs through sudo unless the tests run as root: fail it either way.
 	failed := name
-	if name == "sudo" && len(args) > 0 {
-		failed = args[0]
+	if name == "sudo" && len(args) > 1 { // sudo -n <command>
+		failed = args[1]
 	}
 	if f.fail[name] || f.fail[failed] || f.fail[cmd] {
 		return "", errors.New(cmd + ": failed")
@@ -453,6 +453,9 @@ func TestRemoveOwnSetupSudoTakesBothNames(t *testing.T) {
 }
 
 func TestGrantSetupSudoMakesSudoersReadTheDropIns(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("read-only sudoers files: Linux only")
+	}
 	for name, c := range map[string]struct {
 		in    string
 		added bool
