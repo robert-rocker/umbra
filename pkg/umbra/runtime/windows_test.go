@@ -233,7 +233,7 @@ func TestResumeAfterRestart(t *testing.T) {
 	if p := phase(rep, "terminal"); p.Status != "ok" {
 		t.Fatalf("terminal = %+v", p)
 	}
-	frag := filepath.Join(f.lad, "Microsoft", "Windows Terminal", "Fragments", "Umbra", "umbra.json")
+	frag := filepath.Join(f.lad, "Microsoft", "Windows Terminal", "Fragments", "Umbra", "umbra-ubuntu-24.04.json")
 	raw, err := os.ReadFile(frag)
 	if err != nil {
 		t.Fatal(err)

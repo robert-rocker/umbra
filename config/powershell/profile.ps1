@@ -24,13 +24,18 @@ if (Get-Command zoxide -ErrorAction SilentlyContinue) {
     (& zoxide init powershell) | Out-String | Invoke-Expression
 }
 if ((Get-Command Set-PSReadLineKeyHandler -ErrorAction SilentlyContinue) -and (Get-Command umbra -ErrorAction SilentlyContinue)) {
-    foreach ($__umbraKey in @('Alt+/', 'Ctrl+/')) {
-        Set-PSReadLineKeyHandler -Chord $__umbraKey -BriefDescription 'Umbra Spotlight cheatsheet' -ScriptBlock {
-            $pick = & umbra cheat --insert
-            if ($pick) {
-                [Microsoft.PowerShell.PSConsoleReadLine]::Insert(($pick -join ' '))
-            }
+    $__umbraSpotlightAction = {
+        $pick = & umbra cheat --insert
+        if ($pick) {
+            [Microsoft.PowerShell.PSConsoleReadLine]::Insert(($pick -join ' '))
         }
     }
-    Remove-Variable -Name __umbraKey -ErrorAction SilentlyContinue
+    $__umbraAltSpaceBound = Get-PSReadLineKeyHandler -Bound -ErrorAction SilentlyContinue | Where-Object { $_.Key -eq 'Alt+Spacebar' }
+    if (-not $__umbraAltSpaceBound) {
+        Set-PSReadLineKeyHandler -Chord 'Alt+Spacebar' -BriefDescription 'Umbra Spotlight cheatsheet' -ScriptBlock $__umbraSpotlightAction
+    }
+    foreach ($__umbraKey in @('Alt+/', 'Ctrl+/')) {
+        Set-PSReadLineKeyHandler -Chord $__umbraKey -BriefDescription 'Umbra Spotlight cheatsheet' -ScriptBlock $__umbraSpotlightAction
+    }
+    Remove-Variable -Name __umbraSpotlightAction, __umbraAltSpaceBound, __umbraKey -ErrorAction SilentlyContinue
 }

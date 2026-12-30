@@ -16,7 +16,6 @@ import (
 
 	"github.com/robert-rocker/umbra/internal/tokens"
 	"github.com/robert-rocker/umbra/pkg/umbra"
-	"github.com/robert-rocker/umbra/pkg/umbra/runtime"
 )
 
 func runTheme(args []string, stdout, stderr io.Writer, newEng engineFactory) int {
@@ -352,10 +351,7 @@ func renderStampedPNG(svg, destPath, key, val string, width, height int) error {
 func runThemeSet(args []string, stdout, stderr io.Writer, newEng engineFactory) int {
 	fs := flag.NewFlagSet("theme set", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	jsonOut := fs.Bool("json", false, "emit machine-readable JSON")
-	manifestDir := fs.String("manifest-dir", "", "override embedded manifests")
-	homeDir := fs.String("home-dir", "", "override target home directory")
-	stateDir := fs.String("state-dir", "", "override state directory")
+	cf := bindCommonFlags(fs, false, true)
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -373,11 +369,7 @@ func runThemeSet(args []string, stdout, stderr io.Writer, newEng engineFactory) 
 		fmt.Fprintf(stderr, "umbra theme set: %v\n", err)
 		return 2
 	}
-	return applyPromptOrTheme("", theme, *jsonOut, runtime.Options{
-		ManifestDir: *manifestDir,
-		HomeDir:     *homeDir,
-		StateDir:    *stateDir,
-	}, stdout, stderr, newEng, "umbra theme set")
+	return applyPromptOrTheme("", theme, cf.json(), cf.options(), stdout, stderr, newEng, "umbra theme set")
 }
 
 func printThemeUsage(w io.Writer) {

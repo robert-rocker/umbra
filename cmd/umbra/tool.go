@@ -5,9 +5,6 @@ import (
 	"fmt"
 	"io"
 	"strings"
-
-	"github.com/robert-rocker/umbra/pkg/umbra"
-	"github.com/robert-rocker/umbra/pkg/umbra/runtime"
 )
 
 func runTool(args []string, stdout, stderr io.Writer, newEng engineFactory) int {
@@ -22,16 +19,12 @@ func runTool(args []string, stdout, stderr io.Writer, newEng engineFactory) int 
 	case "list":
 		fs := flag.NewFlagSet("tool list", flag.ContinueOnError)
 		fs.SetOutput(stderr)
-		jsonOut := fs.Bool("json", false, "emit machine-readable JSON")
-		manifestDir := fs.String("manifest-dir", "", "override embedded manifests")
-		homeDir := fs.String("home-dir", "", "override target home directory")
-		stateDir := fs.String("state-dir", "", "override state directory")
+		cf := bindCommonFlags(fs, false, true)
 		if err := fs.Parse(rest); err != nil {
 			return 2
 		}
-		eng, err := newEng(runtime.Options{ManifestDir: *manifestDir, HomeDir: *homeDir, StateDir: *stateDir})
-		if err != nil {
-			fmt.Fprintf(stderr, "umbra tool list: %v\n", err)
+		eng, ok := cf.openEngine(newEng, stderr, "umbra tool list")
+		if !ok {
 			return 1
 		}
 		tools, err := eng.ListTools()
@@ -39,7 +32,7 @@ func runTool(args []string, stdout, stderr io.Writer, newEng engineFactory) int 
 			fmt.Fprintf(stderr, "umbra tool list: %v\n", err)
 			return 1
 		}
-		if *jsonOut {
+		if cf.json() {
 			return writeJSON(stdout, stderr, tools)
 		}
 		for _, t := range tools {
@@ -61,10 +54,7 @@ func runTool(args []string, stdout, stderr io.Writer, newEng engineFactory) int 
 	case "info":
 		fs := flag.NewFlagSet("tool info", flag.ContinueOnError)
 		fs.SetOutput(stderr)
-		jsonOut := fs.Bool("json", false, "emit machine-readable JSON")
-		manifestDir := fs.String("manifest-dir", "", "override embedded manifests")
-		homeDir := fs.String("home-dir", "", "override target home directory")
-		stateDir := fs.String("state-dir", "", "override state directory")
+		cf := bindCommonFlags(fs, false, true)
 		if err := fs.Parse(rest); err != nil {
 			return 2
 		}
@@ -77,9 +67,8 @@ func runTool(args []string, stdout, stderr io.Writer, newEng engineFactory) int 
 		if err := fs.Parse(rem[1:]); err != nil {
 			return 2
 		}
-		eng, err := newEng(runtime.Options{ManifestDir: *manifestDir, HomeDir: *homeDir, StateDir: *stateDir})
-		if err != nil {
-			fmt.Fprintf(stderr, "umbra tool info: %v\n", err)
+		eng, ok := cf.openEngine(newEng, stderr, "umbra tool info")
+		if !ok {
 			return 1
 		}
 		tools, err := eng.ListTools()
@@ -91,7 +80,7 @@ func runTool(args []string, stdout, stderr io.Writer, newEng engineFactory) int 
 			if t.ID != id {
 				continue
 			}
-			if *jsonOut {
+			if cf.json() {
 				return writeJSON(stdout, stderr, t)
 			}
 			fmt.Fprintf(stdout, "id:          %s\n", t.ID)
@@ -119,10 +108,7 @@ func runTool(args []string, stdout, stderr io.Writer, newEng engineFactory) int 
 		fs := flag.NewFlagSet("tool "+sub, flag.ContinueOnError)
 		fs.SetOutput(stderr)
 		dryRun := fs.Bool("dry-run", false, "preview manifest/mise changes without writing")
-		jsonOut := fs.Bool("json", false, "emit machine-readable JSON")
-		manifestDir := fs.String("manifest-dir", "", "override embedded manifests")
-		homeDir := fs.String("home-dir", "", "override target home directory")
-		stateDir := fs.String("state-dir", "", "override state directory")
+		cf := bindCommonFlags(fs, false, true)
 		if err := fs.Parse(rest); err != nil {
 			return 2
 		}
@@ -140,9 +126,8 @@ func runTool(args []string, stdout, stderr io.Writer, newEng engineFactory) int 
 			fmt.Fprintf(stderr, "umbra tool %s: name at least one tool id\n", sub)
 			return 2
 		}
-		eng, err := newEng(runtime.Options{ManifestDir: *manifestDir, HomeDir: *homeDir, StateDir: *stateDir})
-		if err != nil {
-			fmt.Fprintf(stderr, "umbra tool %s: %v\n", sub, err)
+		eng, ok := cf.openEngine(newEng, stderr, "umbra tool "+sub)
+		if !ok {
 			return 1
 		}
 		var addIDs, remIDs []string
@@ -151,21 +136,12 @@ func runTool(args []string, stdout, stderr io.Writer, newEng engineFactory) int 
 		} else {
 			remIDs = ids
 		}
-		var emit umbra.EventHandler
-		if !*jsonOut {
-			emit = func(ev umbra.Event) {
-				if ev.Status == "start" {
-					return
-				}
-				fmt.Fprintf(stdout, "  %-7s %-8s %s %s\n", strings.ToUpper(ev.Status), ev.Phase, ev.ActionID, ev.Message)
-			}
-		}
-		res, err := eng.MutateTools(addIDs, remIDs, *dryRun, emit)
+		res, err := eng.MutateTools(addIDs, remIDs, *dryRun, cliEventPrinter(stdout, cf.json()))
 		if err != nil {
 			fmt.Fprintf(stderr, "umbra tool %s: %v\n", sub, err)
 			return 1
 		}
-		if *jsonOut {
+		if cf.json() {
 			return writeJSON(stdout, stderr, res)
 		}
 		if *dryRun {

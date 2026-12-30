@@ -227,7 +227,7 @@ func TestFragmentGolden(t *testing.T) {
 	if err := json.Unmarshal(got, &doc); err != nil {
 		t.Fatal(err)
 	}
-	if len(doc.Profiles) != 1 || len(doc.Schemes) != 3 {
+	if len(doc.Profiles) != 2 || len(doc.Schemes) != 3 {
 		t.Fatalf("profiles=%d schemes=%d", len(doc.Profiles), len(doc.Schemes))
 	}
 	for i, f := range []string{"umbra.json", "umbra-void.json", "umbra-lux.json"} {
@@ -243,11 +243,59 @@ func TestFragmentGolden(t *testing.T) {
 		}
 	}
 	p := doc.Profiles[0]
-	if p["name"] != "Umbra · Ubuntu-24.04" || p["commandline"] != "wsl.exe -d Ubuntu-24.04 --cd ~" || p["colorScheme"] != "Umbra Void" {
+	if _, hasName := p["name"]; hasName {
+		t.Fatalf("WSL update profile must omit name to avoid duplicate profiles: %v", p)
+	}
+	if p["updates"] != WSLProfileGUID("Ubuntu-24.04") || p["commandline"] != "wsl.exe -d Ubuntu-24.04 --cd ~" || p["colorScheme"] != "Umbra Void" {
 		t.Fatalf("profile = %v", p)
+	}
+	if doc.Profiles[1]["updates"] != MicrosoftWSLFragmentGUID("Ubuntu-24.04") {
+		t.Fatalf("second profile = %v", doc.Profiles[1])
 	}
 	if _, err := Fragment("x", umbra.ThemeVariant("nope"), "f"); err == nil {
 		t.Fatal("want error for an unknown variant")
+	}
+}
+
+func TestWSLProfileGUIDAndDiscovery(t *testing.T) {
+	if got := WSLProfileGUID("Ubuntu"); got != "{2c4de342-38b7-51cf-b940-2309a097f518}" {
+		t.Fatalf("WSLProfileGUID(Ubuntu) = %s, want {2c4de342-38b7-51cf-b940-2309a097f518}", got)
+	}
+	lad := t.TempDir()
+	pd := t.TempDir()
+	fragDir := filepath.Join(pd, "Microsoft", "Windows Terminal", "Fragments", "Microsoft.WSL")
+	os.MkdirAll(fragDir, 0o755)
+	os.WriteFile(filepath.Join(fragDir, "fedora.json"), []byte(`{"profiles":[{"guid":"{AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE}","name":"umbra-fedora"}]}`), 0o644)
+	settingsPath := filepath.Join(append([]string{lad}, settingsRel[0]...)...)
+	os.MkdirAll(filepath.Dir(settingsPath), 0o755)
+	os.WriteFile(settingsPath, []byte(`{"profiles":{"list":[{"guid":"{11111111-2222-3333-4444-555555555555}","name":"umbra-fedora"},{"guid":"{99999999-0000-0000-0000-000000000000}","name":"Umbra - umbra-fedora"}]}}`), 0o644)
+	guids := DiscoverWSLProfileGUIDs(lad, pd, "umbra-fedora")
+	want := []string{"{aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee}", "{11111111-2222-3333-4444-555555555555}", WSLProfileGUID("umbra-fedora")}
+	if !reflect.DeepEqual(guids, want) {
+		t.Fatalf("guids = %v, want %v", guids, want)
+	}
+}
+
+func TestWriteDistroFragmentPrunesLegacyDuplicate(t *testing.T) {
+	lad := t.TempDir()
+	legacy := `{"profiles":[{"name":"Umbra - umbra-fedora","commandline":"wsl.exe -d umbra-fedora --cd ~"}],"schemes":[]}`
+	legacyPath, err := WriteFragment(lad, []byte(legacy))
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := Fragment("umbra-fedora", umbra.ThemeUmbra, "JetBrainsMono Nerd Font")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := WriteDistroFragment(lad, "umbra-fedora", data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Base(p) != "umbra-umbra-fedora.json" {
+		t.Fatalf("path = %s", p)
+	}
+	if _, err := os.Stat(legacyPath); !os.IsNotExist(err) {
+		t.Fatalf("legacy duplicate fragment should be removed when emptied: %v", err)
 	}
 }
 
@@ -303,7 +351,7 @@ func TestDefaultsHint(t *testing.T) {
 }
 
 func TestFragmentWithUser(t *testing.T) {
-	got, err := FragmentWithUser("archlinux", "rocker", umbra.ThemeUmbra, "JetBrainsMono Nerd Font")
+	got, err := FragmentWithUser("archlinux", "tester", umbra.ThemeUmbra, "JetBrainsMono Nerd Font")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -314,7 +362,7 @@ func TestFragmentWithUser(t *testing.T) {
 		t.Fatal(err)
 	}
 	cmd, _ := doc.Profiles[0]["commandline"].(string)
-	if cmd != "wsl.exe -d archlinux -u rocker --cd ~" {
+	if cmd != "wsl.exe -d archlinux -u tester --cd ~" {
 		t.Fatalf("commandline = %q", cmd)
 	}
 	if strings.Contains(cmd, `"`) {
@@ -325,7 +373,7 @@ func TestFragmentWithUser(t *testing.T) {
 			t.Errorf("expected error for invalid user %q", bad)
 		}
 	}
-	if _, err := FragmentWithUser(`arch"x`, "rocker", umbra.ThemeUmbra, "JetBrainsMono Nerd Font"); err == nil {
+	if _, err := FragmentWithUser(`arch"x`, "tester", umbra.ThemeUmbra, "JetBrainsMono Nerd Font"); err == nil {
 		t.Error("expected error for distro containing double quote")
 	}
 }
@@ -333,14 +381,14 @@ func TestFragmentWithUser(t *testing.T) {
 func TestUpdateFragmentUser(t *testing.T) {
 	dir := t.TempDir()
 	// Missing file is a no-op.
-	if err := UpdateFragmentUser(dir, "archlinux", "rocker"); err != nil {
+	if err := UpdateFragmentUser(dir, "archlinux", "tester"); err != nil {
 		t.Fatalf("missing file: %v", err)
 	}
 	data, err := Fragment("archlinux", umbra.ThemeVoid, "JetBrainsMono Nerd Font")
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := WriteFragment(dir, data)
+	p, err := WriteDistroFragment(dir, "archlinux", data)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -354,7 +402,7 @@ func TestUpdateFragmentUser(t *testing.T) {
 	if string(afterBad) != string(data) {
 		t.Fatal("fragment modified after invalid user")
 	}
-	if err := UpdateFragmentUser(dir, "archlinux", "rocker"); err != nil {
+	if err := UpdateFragmentUser(dir, "archlinux", "tester"); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := os.ReadFile(p)
@@ -363,6 +411,7 @@ func TestUpdateFragmentUser(t *testing.T) {
 	}
 	var doc struct {
 		Profiles []struct {
+			Updates     string         `json:"updates"`
 			Commandline string         `json:"commandline"`
 			ColorScheme string         `json:"colorScheme"`
 			Font        map[string]any `json:"font"`
@@ -372,7 +421,7 @@ func TestUpdateFragmentUser(t *testing.T) {
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		t.Fatal(err)
 	}
-	if len(doc.Profiles) != 1 || doc.Profiles[0].Commandline != "wsl.exe -d archlinux -u rocker --cd ~" {
+	if len(doc.Profiles) != 2 || doc.Profiles[0].Commandline != "wsl.exe -d archlinux -u tester --cd ~" || doc.Profiles[1].Commandline != "wsl.exe -d archlinux -u tester --cd ~" {
 		t.Fatalf("profiles = %+v", doc.Profiles)
 	}
 	if doc.Profiles[0].ColorScheme != "Umbra Void" || doc.Profiles[0].Font["face"] != "JetBrainsMono Nerd Font" {
@@ -382,7 +431,7 @@ func TestUpdateFragmentUser(t *testing.T) {
 		t.Fatalf("schemes count = %d, want 3", len(doc.Schemes))
 	}
 	// Idempotent re-run.
-	if err := UpdateFragmentUser(dir, "archlinux", "rocker"); err != nil {
+	if err := UpdateFragmentUser(dir, "archlinux", "tester"); err != nil {
 		t.Fatal(err)
 	}
 }

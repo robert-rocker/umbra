@@ -80,143 +80,34 @@ func animTick() tea.Cmd {
 }
 
 func (m Model) panelTitle() string {
-	switch m.screen {
-	case ScreenWSL:
-		return "WSL"
-	case ScreenDistro:
-		return "DISTRO"
-	case ScreenDistroTarget:
-		if d, ok := m.selectedDistro(); ok {
-			return "DISTRO · " + strings.ToUpper(d.Family)
+	if sp, ok := screenSpecs[m.screen]; ok {
+		if sp.titleFn != nil {
+			return sp.titleFn(m)
 		}
-		return "DISTRO"
-	case ScreenDistroName:
-		if d, ok := m.selectedDistro(); ok {
-			return "DISTRO · NEW " + strings.ToUpper(d.Family)
+		if sp.title != "" {
+			return sp.title
 		}
-		return "DISTRO · NEW"
-	case ScreenTerminal:
-		return "TERMINAL"
-	case ScreenUser:
-		return "ACCOUNT"
-	case ScreenMode:
-		return "MODE"
-	case ScreenShell:
-		return "SHELL"
-	case ScreenProfile:
-		return "PROFILE"
-	case ScreenTools:
-		return "TOOLS"
-	case ScreenTheme:
-		return "THEME"
-	case ScreenPrompt:
-		return "PROMPT"
-	case ScreenAITools:
-		return "AI TOOLS"
-	case ScreenAISources:
-		return "AI SOURCES"
-	case ScreenAgents:
-		return "AGENTS"
-	case ScreenGH:
-		return "GITHUB"
-	case ScreenSudo:
-		return "SUDO"
-	case ScreenReview:
-		return "REVIEW"
-	case ScreenHandoff:
-		return "HANDOFF"
-	case ScreenRunning:
-		return "PHASES"
-	case ScreenFailed:
-		return "FAILED"
-	case ScreenDone:
-		if m.Failed() {
-			return "FAILED"
-		}
-		return "DONE"
-	default:
-		return "SETUP"
 	}
+	return "SETUP"
 }
 
 func (m Model) sidePanelTitle() string {
-	switch m.screen {
-	case ScreenDistro:
-		return "TARGET"
-	case ScreenDistroTarget:
-		if d, ok := m.selectedDistro(); ok && len(d.Existing) > 0 {
-			return "IN " + d.Existing[0]
+	if sp, ok := screenSpecs[m.screen]; ok {
+		if sp.sideTitFn != nil {
+			return sp.sideTitFn(m)
 		}
-		return "TARGET"
-	case ScreenDistroName:
-		return "RULES"
-	case ScreenTools:
-		return "DETAIL"
-	case ScreenReview:
-		return "TARGET"
-	case ScreenHandoff:
-		return "CARRIED OVER"
-	case ScreenUser:
-		if m.fromWindows {
-			return "FROM WINDOWS"
+		if sp.sideTitle != "" {
+			return sp.sideTitle
 		}
-		return "LIVE PREVIEW"
-	case ScreenRunning:
-		if m.activeStage != "" {
-			return "LOG · " + m.activeStage
-		}
-		return "LOG"
-	case ScreenFailed:
-		return "LOG"
-	case ScreenDone:
-		if m.Failed() {
-			return "LOG"
-		}
-		return "DOCTOR"
-	default:
-		return "LIVE PREVIEW"
 	}
+	return "LIVE PREVIEW"
 }
 
 func screenChip(s Screen) string {
-	switch s {
-	case ScreenWSL:
-		return "WSL"
-	case ScreenDistro, ScreenDistroTarget, ScreenDistroName:
-		return "Distro"
-	case ScreenTerminal:
-		return "Terminal"
-	case ScreenUser:
-		return "Account"
-	case ScreenMode:
-		return "Mode"
-	case ScreenShell:
-		return "Shell"
-	case ScreenProfile:
-		return "Profile"
-	case ScreenTools:
-		return "Tools"
-	case ScreenTheme:
-		return "Theme"
-	case ScreenPrompt:
-		return "Prompt"
-	case ScreenAITools:
-		return "AI"
-	case ScreenAISources:
-		return "Sources"
-	case ScreenAgents:
-		return "Agents"
-	case ScreenGH:
-		return "GitHub"
-	case ScreenSudo:
-		return "Sudo"
-	case ScreenReview:
-		return "Review"
-	case ScreenHandoff:
-		return "Handoff"
-	default:
-		return "Setup"
+	if sp, ok := screenSpecs[s]; ok && sp.chip != "" {
+		return sp.chip
 	}
+	return "Setup"
 }
 
 // renderSplash draws the centered 17-line Umbra Eclipse + ANSI Shadow ASCII logo on a full-bleed
@@ -663,36 +554,8 @@ func (m Model) activeBanner() *bannerMsg {
 	if m.banner != nil {
 		return m.banner
 	}
-	switch m.screen {
-	case ScreenDistro:
-		if d, ok := m.selectedDistro(); ok && len(d.Existing) > 0 {
-			line := fmt.Sprintf(m.tr.DistroInstalledAs, d.Label, d.Existing[0])
-			return &bannerMsg{level: palette.StatusInfo, line1: line}
-		}
-	case ScreenDistroTarget:
-		if d, ok := m.selectedDistro(); ok && len(d.Existing) > 0 && m.distroTargetInto {
-			name := d.Existing[0]
-			return &bannerMsg{
-				level:     palette.StatusWarn,
-				line1:     fmt.Sprintf(m.tr.DistroTargetWarn, name),
-				line2:     "Back up first: ",
-				line2Info: fmt.Sprintf("wsl --export %s %s.tar", name, name),
-			}
-		}
-	case ScreenReview:
-		return &bannerMsg{level: palette.StatusInfo, line1: "Nothing has changed on this machine yet."}
-	case ScreenUser:
-		if m.fromWindows {
-			return &bannerMsg{level: palette.StatusOK, line1: m.tr.ResumeBanner, line2: "Distro, theme and terminal came along."}
-		}
-	case ScreenRunning:
-		if m.slowWarning != "" {
-			return &bannerMsg{
-				level: palette.StatusWarn,
-				line1: m.slowWarning,
-				line2: "ctrl+c stops after this phase. Phases that passed are kept.",
-			}
-		}
+	if sp, ok := screenSpecs[m.screen]; ok && sp.banner != nil {
+		return sp.banner(m)
 	}
 	return nil
 }
@@ -717,64 +580,14 @@ func (m Model) renderBannerSlot(st palette.Styles, w int) (string, string) {
 }
 
 func (m Model) renderFooterRow(st palette.Styles, w int) string {
-	type kv struct{ k, d string }
-	var keys []kv
+	var keys []footerKV
 	right := ""
-
-	switch m.screen {
-	case ScreenDistro:
-		keys = []kv{{"↑↓", "move"}, {"enter", "choose"}, {"esc", "back"}, {"q", "quit"}}
-		if m.winState.WSLVersion != "" {
-			right = "WSL " + m.winState.WSLVersion
-		}
-	case ScreenDistroTarget:
-		keys = []kv{{"↑↓", "move"}, {"enter", "choose"}, {"esc", "back"}, {"q", "quit"}}
-		if m.winState.WSLVersion != "" {
-			right = "WSL " + m.winState.WSLVersion
-		}
-	case ScreenDistroName:
-		keys = []kv{{"tab", "use suggestion"}, {"enter", "continue"}, {"esc", "back"}, {"q", "quit"}}
-		if m.winState.WSLVersion != "" {
-			right = "WSL " + m.winState.WSLVersion
-		}
-	case ScreenTools:
-		if m.tree.filtering {
-			keys = []kv{{"↑↓", "move"}, {"space", "tick"}, {"esc", "clear"}, {"enter", "next"}}
-		} else {
-			keys = []kv{{"↑↓", "move"}, {"←→", "fold"}, {"space", "tick"}, {"/", "filter"}, {"a n r", "all none reset"}, {"enter", "next"}}
-		}
-		sel, total, _, _ := toolSummary(m.cat, m.ticks, m.man.Profile, m.mode())
-		right = fmt.Sprintf("%d of %d", sel, total)
-	case ScreenReview:
-		keys = []kv{{"←→", "button"}, {"enter", "start"}, {"esc", "back"}, {"t", "theme"}, {"q", "quit"}}
-		if m.win && m.winState.WSLVersion != "" {
-			right = "WSL " + m.winState.WSLVersion
-		}
-	case ScreenHandoff:
-		keys = []kv{{"ctrl+c", "stop after this step"}, {"l", "log"}}
-		right = "about a minute"
-	case ScreenRunning:
-		keys = []kv{{"l", "full log"}, {"ctrl+c", "stop after this phase"}}
-		if p := m.logPath(); p != "" {
-			right = "log: " + p
-		}
-	case ScreenFailed:
-		keys = []kv{{"enter", "exit"}, {"l", "full log"}, {"c", "copy resume command"}}
-		right = "exit code 1"
-	case ScreenDone:
-		if m.Failed() {
-			keys = []kv{{"enter", "exit"}, {"l", "full log"}, {"c", "copy resume command"}}
-			right = "exit code 1"
-		} else {
-			keys = []kv{{"enter", "exit"}, {"l", "log"}}
-			right = fmt.Sprintf("exit code %d", m.ExitCode())
-		}
-	default:
-		if m.typing() {
-			keys = []kv{{"tab", "next field"}, {"enter", "continue"}, {"esc", "back"}, {"ctrl+c", "quit"}}
-		} else {
-			keys = []kv{{"↑↓", "move"}, {"enter", "continue"}, {"esc", "back"}, {"t", "theme (" + string(themeOptions[m.themeIdx]) + ")"}, {"q", "quit"}}
-		}
+	if sp, ok := screenSpecs[m.screen]; ok && sp.footer != nil {
+		keys, right = sp.footer(m)
+	} else if m.typing() {
+		keys = []footerKV{{"tab", "next field"}, {"enter", "continue"}, {"esc", "back"}, {"ctrl+c", "quit"}}
+	} else {
+		keys = []footerKV{{"↑↓", "move"}, {"enter", "continue"}, {"esc", "back"}, {"t", "theme (" + string(themeOptions[m.themeIdx]) + ")"}, {"q", "quit"}}
 	}
 
 	var b strings.Builder
@@ -800,41 +613,10 @@ func (m Model) renderFooterRow(st palette.Styles, w int) string {
 }
 
 func (m Model) renderSidePanel(st palette.Styles, lay Layout) []string {
-	innerW := lay.R.W - 2
-	innerH := lay.R.H - 2
-	compact := lay.Size == SizeCompact
-	switch m.screen {
-	case ScreenDistro:
-		return m.renderDistroSide(st, innerW, innerH, compact)
-	case ScreenDistroTarget:
-		return m.renderDistroTargetSide(st, innerW)
-	case ScreenDistroName:
-		return m.renderDistroNameSide(st, innerW)
-	case ScreenTools:
-		return m.renderToolsDetailSide(st, innerW)
-	case ScreenPrompt:
-		return m.renderPromptSide(st, innerW, innerH)
-	case ScreenReview:
-		return m.renderReviewSide(st, innerW, innerH, compact)
-	case ScreenHandoff:
-		return m.renderHandoffSide(st, innerW)
-	case ScreenUser:
-		if m.fromWindows {
-			return m.renderFromWindowsSide(st, innerW)
-		}
-		return m.renderPreviewLines(st, innerW, innerH)
-	case ScreenRunning:
-		return m.renderRunningLogSide(st, innerW, innerH)
-	case ScreenFailed:
-		return m.renderFailedSide(st, innerW, innerH)
-	case ScreenDone:
-		if m.Failed() {
-			return m.renderFailedSide(st, innerW, innerH)
-		}
-		return m.renderDoneSide(st, innerW)
-	default:
-		return m.renderPreviewLines(st, innerW, innerH)
+	if sp, ok := screenSpecs[m.screen]; ok && sp.side != nil {
+		return sp.side(m, st, lay)
 	}
+	return m.renderPreviewLines(st, lay.R.W-2, lay.R.H-2)
 }
 
 // verticalCenter pads a block of panel lines equally from top so logos & summaries stay

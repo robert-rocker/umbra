@@ -6,4 +6,5 @@ window-padding-x = 12
 window-padding-y = 8
 cursor-style = block
 shell-integration = detect
+macos-option-as-alt = true
 config-file = ?config.local

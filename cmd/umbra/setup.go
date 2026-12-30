@@ -60,7 +60,7 @@ func openTUI(look func(string) (string, error), ttyOK func() bool) (string, bool
 
 // tuiPassthrough are the flags `umbra setup` hands to `umbra-tui setup`, in this order: none
 // is secret (the TUI asks for passwords itself), and the stdin ones are never among them.
-var tuiPassthrough = []string{"resume", "dry-run", "until", "mode", "theme", "from-windows", "distro-name", "manifest-dir", "home-dir", "state-dir"}
+var tuiPassthrough = []string{"resume", "dry-run", "until", "mode", "theme", "prompt", "from-windows", "distro-name", "manifest-dir", "home-dir", "state-dir"}
 
 // hiddenSetupFlag, pauseOnExitFlag, fromWindowsFlag and distroNameFlag are left out of
 // `umbra setup -h`: only Umbra passes them across handoffs and RunOnce restarts.
@@ -95,14 +95,13 @@ func runSetup(args []string, stdout, stderr io.Writer, newEng engineFactory) int
 	modeFlag := fl.String("mode", "", "personal or work, for an environment with no Mode yet; must match a recorded one")
 	resume := fl.Bool("resume", false, "skip the stages the last run finished")
 	dryRun := fl.Bool("dry-run", false, "show what would run without installing or writing anything")
-	jsonOut := fl.Bool("json", false, "print the setup report as JSON")
-	manifestDir := fl.String("manifest-dir", "", "override embedded manifests")
-	homeDir := fl.String("home-dir", "", "override target home directory")
-	stateDir := fl.String("state-dir", "", "override state directory")
+	cf := bindCommonFlags(fl, false, true)
+	jsonOut := cf.jsonOut
 	passwordStdin := fl.Bool("password-stdin", false, "read the new user's password from the first line of stdin")
 	secretsStdin := fl.Bool("secrets-stdin", false, `read {"jira_token":…,"jira_email":…} from the first line of stdin`)
 	events := fl.Bool("events", false, `print {"event":…} JSON lines while running, then {"report":…}`)
 	themeFlag := fl.String("theme", "", "theme variant (umbra, void or lux); unattended it overrides the manifest's, with the TUI it is preselected")
+	promptFlag := fl.String("prompt", "", "prompt style (eclipse, zen, capsule or orbit); unattended it overrides the manifest's, with the TUI it is preselected")
 	until := fl.String("until", "", "stop after this stage; the later ones are not run")
 	distro := fl.String("distro", "", "Windows: the WSL distro, ubuntu, fedora or arch; set up without the TUI")
 	distroCustomName := fl.String("name", "", "Windows: custom name for a new WSL distro (requires WSL 2.4.4+)")
@@ -142,6 +141,15 @@ func runSetup(args []string, stdout, stderr io.Writer, newEng engineFactory) int
 		}
 		theme = t
 	}
+	var prompt umbra.PromptStyle
+	if *promptFlag != "" {
+		p, err := umbra.ParsePromptStyle(*promptFlag)
+		if err != nil {
+			fmt.Fprintf(stderr, "umbra setup: --prompt: %v\n", err)
+			return 2
+		}
+		prompt = p
+	}
 	set := map[string]string{}
 	fl.Visit(func(f *flag.Flag) { set[f.Name] = f.Value.String() })
 	if isWindows() {
@@ -152,10 +160,11 @@ func runSetup(args []string, stdout, stderr io.Writer, newEng engineFactory) int
 			}
 		}
 		self, _ := executable()
-		rc := runWindowsSetup(windowsSetupFlags{distro: *distro, name: *distroCustomName, manifest: *manifestPath, theme: theme,
-			resume: *resume, noTerminal: *noTerminal, json: *jsonOut, passwordStdin: *passwordStdin,
-			opts: runtime.Options{ManifestDir: *manifestDir, HomeDir: *homeDir, StateDir: *stateDir,
-				SelfPath: self, AIDir: runtime.FindAIDir(getenv, self)}}, stdout, stderr, newEng)
+		opts := cf.options()
+		opts.SelfPath = self
+		opts.AIDir = runtime.FindAIDir(getenv, self)
+		rc := runWindowsSetup(windowsSetupFlags{distro: *distro, name: *distroCustomName, manifest: *manifestPath, theme: theme, prompt: prompt,
+			resume: *resume, noTerminal: *noTerminal, json: *jsonOut, passwordStdin: *passwordStdin, opts: opts}, stdout, stderr, newEng)
 		if *pauseOnExit && rc != 0 {
 			fmt.Fprintf(stderr, "\numbra setup exited with code %d. Press Enter to close this window.\n", rc)
 			readLine(stdin)
@@ -190,8 +199,17 @@ func runSetup(args []string, stdout, stderr io.Writer, newEng engineFactory) int
 					}
 				case name == "theme":
 					argv = append(argv, "--theme", string(theme))
+				case name == "prompt":
+					argv = append(argv, "--prompt", string(prompt))
 				default:
 					argv = append(argv, "--"+name, v)
+				}
+			}
+			if _, given := set["prompt"]; !given {
+				if ep := strings.TrimSpace(getenv("UMBRA_PROMPT")); ep != "" {
+					if p, err := umbra.ParsePromptStyle(ep); err == nil {
+						argv = append(argv, "--prompt", string(p))
+					}
 				}
 			}
 			if _, given := set[fromWindowsFlag]; !given && getenv("UMBRA_FROM_WINDOWS") == "1" {
@@ -239,8 +257,10 @@ func runSetup(args []string, stdout, stderr io.Writer, newEng engineFactory) int
 	}
 
 	self, _ := executable()
-	eng, err := newEng(runtime.Options{ManifestDir: *manifestDir, HomeDir: *homeDir, StateDir: *stateDir,
-		SelfPath: self, AIDir: runtime.FindAIDir(getenv, self)})
+	opts := cf.options()
+	opts.SelfPath = self
+	opts.AIDir = runtime.FindAIDir(getenv, self)
+	eng, err := newEng(opts)
 	if err != nil {
 		fmt.Fprintf(stderr, "umbra setup: %v\n", err)
 		return 1
@@ -267,6 +287,9 @@ func runSetup(args []string, stdout, stderr io.Writer, newEng engineFactory) int
 
 	if theme != "" {
 		m.Theme = theme
+	}
+	if prompt != "" {
+		m.Prompt = prompt
 	}
 
 	var emit umbra.EventHandler

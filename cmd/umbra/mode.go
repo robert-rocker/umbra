@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/robert-rocker/umbra/pkg/umbra"
-	"github.com/robert-rocker/umbra/pkg/umbra/runtime"
 )
 
 // stdin is where `umbra mode set` reads its confirmation; tests replace it.
@@ -22,17 +21,14 @@ func runMode(args []string, stdout, stderr io.Writer, newEng engineFactory) int 
 
 	fs := flag.NewFlagSet("mode", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	jsonOut := fs.Bool("json", false, "emit machine-readable JSON")
 	prompt := fs.Bool("prompt", false, "print \"[work] \" in work Mode and nothing otherwise, for a shell prompt")
-	manifestDir := fs.String("manifest-dir", "", "override embedded manifests")
-	homeDir := fs.String("home-dir", "", "override target home directory")
-	stateDir := fs.String("state-dir", "", "override state ledger directory")
+	cf := bindCommonFlags(fs, false, true)
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 	if *prompt {
 		// A prompt must never print an error or fail: no Mode, or no engine, prints nothing.
-		if eng, err := newEng(runtime.Options{ManifestDir: *manifestDir, HomeDir: *homeDir, StateDir: *stateDir}); err == nil {
+		if eng, err := newEng(cf.options()); err == nil {
 			if st, err := eng.Mode(); err == nil && st.Mode == umbra.ModeWork {
 				fmt.Fprint(stdout, "[work] ")
 			}
@@ -44,9 +40,8 @@ func runMode(args []string, stdout, stderr io.Writer, newEng engineFactory) int 
 		return 2
 	}
 
-	eng, err := newEng(runtime.Options{ManifestDir: *manifestDir, HomeDir: *homeDir, StateDir: *stateDir})
-	if err != nil {
-		fmt.Fprintf(stderr, "umbra mode: %v\n", err)
+	eng, ok := cf.openEngine(newEng, stderr, "umbra mode")
+	if !ok {
 		return 1
 	}
 	st, err := eng.Mode()
@@ -55,7 +50,7 @@ func runMode(args []string, stdout, stderr io.Writer, newEng engineFactory) int 
 		return 1
 	}
 
-	if *jsonOut {
+	if cf.json() {
 		if rc := writeJSON(stdout, stderr, st); rc != 0 {
 			return rc
 		}
@@ -85,11 +80,8 @@ func runModeSet(args []string, stdout, stderr io.Writer, newEng engineFactory) i
 	force := fs.Bool("force", false, "overwrite locally modified managed config files")
 	skipPackages := fs.Bool("skip-packages", false, "skip native OS package manager installs")
 	skipTools := fs.Bool("skip-tools", false, "skip mise universal CLI/dev tool installs")
-	jsonOut := fs.Bool("json", false, "emit machine-readable JSON (needs --yes or --dry-run)")
-	manifestDir := fs.String("manifest-dir", "", "override embedded manifests")
-	sourceDir := fs.String("source-dir", "", "local repo directory for config/ assets")
-	homeDir := fs.String("home-dir", "", "override target home directory")
-	stateDir := fs.String("state-dir", "", "override state ledger directory")
+	cf := bindCommonFlags(fs, true, true)
+	jsonOut := cf.jsonOut
 
 	// The Mode may come before or after the flags.
 	if err := fs.Parse(args); err != nil {
@@ -125,14 +117,8 @@ func runModeSet(args []string, stdout, stderr io.Writer, newEng engineFactory) i
 		return 2
 	}
 
-	eng, err := newEng(runtime.Options{
-		ManifestDir: *manifestDir,
-		SourceDir:   *sourceDir,
-		HomeDir:     *homeDir,
-		StateDir:    *stateDir,
-	})
-	if err != nil {
-		fmt.Fprintf(stderr, "umbra mode set: %v\n", err)
+	eng, ok := cf.openEngine(newEng, stderr, "umbra mode set")
+	if !ok {
 		return 1
 	}
 

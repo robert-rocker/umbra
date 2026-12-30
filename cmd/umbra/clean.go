@@ -6,7 +6,6 @@ import (
 	"io"
 
 	"github.com/robert-rocker/umbra/pkg/umbra"
-	"github.com/robert-rocker/umbra/pkg/umbra/runtime"
 )
 
 func runClean(args []string, stdout, stderr io.Writer, newEng engineFactory) int {
@@ -15,17 +14,13 @@ func runClean(args []string, stdout, stderr io.Writer, newEng engineFactory) int
 
 	cache := fs.Bool("cache", false, "also clear mise, shell init, and zcompdump caches (then rebuild)")
 	dryRun := fs.Bool("dry-run", false, "show what would be cleaned without removing files")
-	jsonOut := fs.Bool("json", false, "emit machine-readable JSON")
-	manifestDir := fs.String("manifest-dir", "", "override embedded manifests")
-	homeDir := fs.String("home-dir", "", "override target home directory")
-	stateDir := fs.String("state-dir", "", "override state directory")
+	cf := bindCommonFlags(fs, false, true)
 
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	eng, err := newEng(runtime.Options{ManifestDir: *manifestDir, HomeDir: *homeDir, StateDir: *stateDir})
-	if err != nil {
-		fmt.Fprintf(stderr, "umbra clean: %v\n", err)
+	eng, ok := cf.openEngine(newEng, stderr, "umbra clean")
+	if !ok {
 		return 1
 	}
 	res, err := eng.Clean(umbra.CleanOptions{Cache: *cache, DryRun: *dryRun})
@@ -33,7 +28,7 @@ func runClean(args []string, stdout, stderr io.Writer, newEng engineFactory) int
 		fmt.Fprintf(stderr, "umbra clean: %v\n", err)
 		return 1
 	}
-	if *jsonOut {
+	if cf.json() {
 		return writeJSON(stdout, stderr, res)
 	}
 	verb := "Cleaned"

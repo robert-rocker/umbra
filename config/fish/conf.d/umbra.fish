@@ -110,7 +110,7 @@ if status is-interactive
         end
     end
 
-    # Spotlight cheatsheet hotkey: Alt+/ and Ctrl+/ insert the selected command without executing.
+    # Spotlight cheatsheet hotkey: Alt+Space (if available), Alt+/, and Ctrl+/ insert without executing.
     if type -q umbra
         function _umbra_spotlight --description 'Open Umbra Spotlight cheatsheet and insert command'
             set -l pick (umbra cheat --insert </dev/tty)
@@ -118,6 +118,9 @@ if status is-interactive
                 commandline -r -- $pick
             end
             commandline -f repaint
+        end
+        if not bind | string match -rq '^bind (-M \S+ )?(\\e |\'\\e \')'
+            bind \e\  _umbra_spotlight
         end
         bind \e/ _umbra_spotlight
         bind \x1f _umbra_spotlight

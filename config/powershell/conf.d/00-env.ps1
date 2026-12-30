@@ -1,4 +1,4 @@
-﻿# Purpose: Environment variables, telemetry opt-outs, UTF-8 encoding, and Umbra tool palettes.
+# Purpose: Environment variables, telemetry opt-outs, UTF-8 encoding, and Umbra tool palettes.
 # Loaded first (00-env.ps1) so downstream modules inherit consistent theme and privacy defaults.
 # How to remove: Delete this file from config/powershell/conf.d/.
 
@@ -26,12 +26,18 @@ try {
 if (-not $env:XDG_CONFIG_HOME) { $env:XDG_CONFIG_HOME = [System.IO.Path]::Combine($HOME, '.config') }
 if (-not $env:XDG_CACHE_HOME)  { $env:XDG_CACHE_HOME  = [System.IO.Path]::Combine($HOME, '.cache') }
 
-# --- Starship (shared with Linux/WSL via Umbra repo) ---
-if (-not $env:STARSHIP_CONFIG -and $script:UmbraRepoRoot) {
-    $__starshipCfg = [System.IO.Path]::Combine($script:UmbraRepoRoot, 'config', 'starship', 'starship.toml')
-    if ([System.IO.File]::Exists($__starshipCfg)) {
-        $env:STARSHIP_CONFIG = $__starshipCfg
+# --- Starship (prefer user-deployed ~/.config/starship.toml, else repo default) ---
+if (-not $env:STARSHIP_CONFIG) {
+    $__userStarshipCfg = [System.IO.Path]::Combine($env:XDG_CONFIG_HOME, 'starship.toml')
+    if ([System.IO.File]::Exists($__userStarshipCfg)) {
+        $env:STARSHIP_CONFIG = $__userStarshipCfg
+    } elseif ($script:UmbraRepoRoot) {
+        $__starshipCfg = [System.IO.Path]::Combine($script:UmbraRepoRoot, 'config', 'starship', 'starship.toml')
+        if ([System.IO.File]::Exists($__starshipCfg)) {
+            $env:STARSHIP_CONFIG = $__starshipCfg
+        }
     }
+    Remove-Variable -Name __userStarshipCfg, __starshipCfg -ErrorAction SilentlyContinue
 }
 
 # --- Umbra Palette for CLI Tools (brand/tokens/umbra.json) ---

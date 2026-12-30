@@ -150,13 +150,13 @@ func (e *engine) MutateTools(add, remove []string, dryRun bool, emit umbra.Event
 
 	var nextDelta umbra.ToolDelta
 	for id := range addSet {
-		spec, ok := toolSpecOf(e.bundle.Tools.Tools, id)
+		spec, ok := e.toolSpec(id)
 		if !ok || !slices.Contains(spec.Profiles, string(m.Profile)) {
 			nextDelta.Add = append(nextDelta.Add, id)
 		}
 	}
 	for id := range remSet {
-		spec, ok := toolSpecOf(e.bundle.Tools.Tools, id)
+		spec, ok := e.toolSpec(id)
 		if !ok || slices.Contains(spec.Profiles, string(m.Profile)) {
 			nextDelta.Remove = append(nextDelta.Remove, id)
 		}
@@ -204,14 +204,11 @@ func (e *engine) MutateTools(add, remove []string, dryRun bool, emit umbra.Event
 	if len(add) > 0 && prov != nil {
 		// Install resolved tools that were added or pulled in via dependency closure.
 		for _, id := range resolved {
-			if !slices.Contains(add, id) {
-				spec, ok := toolSpecOf(e.bundle.Tools.Tools, id)
-				if !ok || (spec.Command != "" && e.probe.LookPath(spec.Command)) {
-					continue
-				}
-			}
-			spec, ok := toolSpecOf(e.bundle.Tools.Tools, id)
+			spec, ok := e.toolSpec(id)
 			if !ok {
+				continue
+			}
+			if !slices.Contains(add, id) && spec.Command != "" && e.probe.LookPath(spec.Command) {
 				continue
 			}
 			send("tools", "add:"+id, "start", spec.MisePkg)
@@ -227,7 +224,7 @@ func (e *engine) MutateTools(add, remove []string, dryRun bool, emit umbra.Event
 		mp, hasMP := prov.(providers.MiseProvider)
 		if hasMP {
 			for _, id := range remove {
-				spec, ok := toolSpecOf(e.bundle.Tools.Tools, id)
+				spec, ok := e.toolSpec(id)
 				if !ok {
 					continue
 				}
@@ -243,8 +240,7 @@ func (e *engine) MutateTools(add, remove []string, dryRun bool, emit umbra.Event
 		}
 	}
 
-	RefreshShellCache(ctx, e.runner, env.HomeDir, false)
-	_ = RefreshCommandHints(env.HomeDir, e.bundle.Tools.Tools)
+	e.refreshShellArtifacts(ctx, e.runner, env.HomeDir)
 	return res, nil
 }
 
@@ -274,8 +270,7 @@ func (e *engine) Clean(opts umbra.CleanOptions) (umbra.CleanResult, error) {
 			for _, p := range matches {
 				_ = os.Remove(p)
 			}
-			RefreshShellCache(ctx, e.runner, env.HomeDir, false)
-			_ = RefreshCommandHints(env.HomeDir, e.bundle.Tools.Tools)
+			e.refreshShellArtifacts(ctx, e.runner, env.HomeDir)
 		}
 	}
 
@@ -430,7 +425,7 @@ func (e *engine) UpdateTools(ctx context.Context, opts umbra.UpdateOptions, emit
 			res.Warnings = append(res.Warnings, rerr.Error())
 		} else if prov := e.providers["mise"]; prov != nil && e.probe.LookPath("mise") {
 			for _, id := range resolved {
-				spec, ok := toolSpecOf(e.bundle.Tools.Tools, id)
+				spec, ok := e.toolSpec(id)
 				if !ok {
 					continue
 				}
@@ -462,7 +457,6 @@ func (e *engine) UpdateTools(ctx context.Context, opts umbra.UpdateOptions, emit
 		}
 	}
 
-	RefreshShellCache(ctx, e.runner, env.HomeDir, false)
-	_ = RefreshCommandHints(env.HomeDir, e.bundle.Tools.Tools)
+	e.refreshShellArtifacts(ctx, e.runner, env.HomeDir)
 	return res, nil
 }

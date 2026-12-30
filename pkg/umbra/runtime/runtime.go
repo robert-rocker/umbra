@@ -696,3 +696,8 @@ func (p userPathProbe) LookPath(cmd string) bool {
 	}
 	return false
 }
+
+// toolSpec looks up a tool specification by ID in the engine's loaded catalog.
+func (e *engine) toolSpec(id string) (domain.ToolSpec, bool) {
+	return toolSpecOf(e.bundle.Tools.Tools, id)
+}

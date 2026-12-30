@@ -11,7 +11,7 @@ Umbra v2 (ADR 0050) ships a zero-dependency cross-OS Go binary (`umbra`) for Lin
 
 | Command | Key flags | What it does |
 |---|---|---|
-| `umbra setup` | `--manifest`, `--mode`, `--resume`, `--dry-run`, `--until`, `--json`, `--events`, `--password-stdin`, `--secrets-stdin` | Run the setup manifest in ten stages (user, shell, tools, configs, AI tools, agents, logins, report). With a terminal and no manifest it opens `umbra-tui`, which asks the questions first. |
+| `umbra setup` | `--manifest`, `--mode`, `--theme`, `--prompt`, `--resume`, `--dry-run`, `--until`, `--json`, `--events`, `--password-stdin`, `--secrets-stdin` | Run the setup manifest in ten stages (user, shell, tools, configs, AI tools, agents, logins, report). With a terminal and no manifest it opens `umbra-tui`, which asks the questions first. |
 | `umbra plan` | `--mode`, `--theme`, `--components`, `--skip`, `--skip-tools`, `--json` | Compute the deterministic reconciliation plan without changing disk. |
 | `umbra diff` | `--theme`, `--source-dir`, `--json` | Compare desired `config/` files against disk and the SHA-256 ledger. |
 | `umbra apply` | `--mode`, `--theme`, `--dry-run`, `--force`, `--skip-packages`, `--skip-tools`, `--symlink`, `--json` | Execute native OS packages, `mise` tools, config deployments, and OS hooks. |

@@ -76,7 +76,7 @@
       "id": "umbra-cheat",
       "title": "umbra cheat",
       "category": "umbra",
-      "summary": "Open the Spotlight cheatsheet modal (Alt+/ or Ctrl+/)",
+      "summary": "Open the Spotlight cheatsheet modal (Alt+Space, Alt+/, or Ctrl+/)",
       "command": "umbra cheat",
       "body": "Searches Umbra's curated catalog, mise tools, ~/.config/umbra/cheats/*.md, and local tealdeer pages offline. Press Ctrl+O inside Spotlight (or pass --online) for cheat.sh.",
       "tags": ["spotlight", "cheatsheet", "help", "tldr"]
@@ -119,11 +119,11 @@
     },
     {
       "id": "key-spotlight",
-      "title": "Alt+/ or Ctrl+/",
+      "title": "Alt+Space (fallback: Alt+/ or Ctrl+/)",
       "category": "keys",
       "summary": "Open Umbra Spotlight and insert command into prompt",
       "command": "umbra cheat --insert",
-      "body": "Bound in Fish, Zsh, and PowerShell. Opens the centered Spotlight modal; pressing Enter inserts the chosen command without executing it.",
+      "body": "Bound in Fish, Zsh, and PowerShell (Alt+Space when unbound by the OS/terminal). Opens the centered Spotlight modal; pressing Enter inserts the chosen command without executing it.",
       "tags": ["hotkey", "spotlight", "cheatsheet", "search"]
     },
     {

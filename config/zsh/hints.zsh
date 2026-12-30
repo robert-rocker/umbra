@@ -68,7 +68,7 @@ if (( ${#_UMBRA_CMD_KEYS} > 0 )); then
   add-zsh-hook preexec _umbra_clear_cmd_hint
 fi
 
-# Spotlight cheatsheet hotkey: Alt+/ and Ctrl+/ insert the selected command without executing.
+# Spotlight cheatsheet hotkey: Alt+Space (if available), Alt+/, and Ctrl+/ insert without executing.
 if command -v umbra >/dev/null 2>&1; then
   _umbra_spotlight_widget() {
     local pick
@@ -80,6 +80,9 @@ if command -v umbra >/dev/null 2>&1; then
     zle reset-prompt
   }
   zle -N _umbra_spotlight_widget
+  if [[ "$(bindkey '\e ')" == *undefined-key* ]]; then
+    bindkey '\e ' _umbra_spotlight_widget
+  fi
   bindkey '\e/' _umbra_spotlight_widget
   bindkey '^_' _umbra_spotlight_widget
 fi

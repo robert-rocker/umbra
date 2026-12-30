@@ -64,4 +64,22 @@ Set-PSReadLineKeyHandler -Key DownArrow             -Function HistorySearchForwa
 Set-PSReadLineKeyHandler -Chord Ctrl+Spacebar, Tab  -Function MenuComplete
 Set-PSReadLineKeyHandler -Key Ctrl+w                -Function BackwardKillWord
 
+# Spotlight cheatsheet hotkey: Alt+Spacebar (when unbound), plus Alt+/ and Ctrl+/ fallbacks.
+if (Get-Command umbra -ErrorAction SilentlyContinue) {
+    $__umbraSpotlightAction = {
+        $pick = & umbra cheat --insert
+        if ($pick) {
+            [Microsoft.PowerShell.PSConsoleReadLine]::Insert(($pick -join ' '))
+        }
+    }
+    $__umbraAltSpaceBound = Get-PSReadLineKeyHandler -Bound -ErrorAction SilentlyContinue | Where-Object { $_.Key -eq 'Alt+Spacebar' }
+    if (-not $__umbraAltSpaceBound) {
+        Set-PSReadLineKeyHandler -Chord 'Alt+Spacebar' -BriefDescription 'Umbra Spotlight cheatsheet' -ScriptBlock $__umbraSpotlightAction
+    }
+    foreach ($__umbraKey in @('Alt+/', 'Ctrl+/')) {
+        Set-PSReadLineKeyHandler -Chord $__umbraKey -BriefDescription 'Umbra Spotlight cheatsheet' -ScriptBlock $__umbraSpotlightAction
+    }
+    Remove-Variable -Name __umbraSpotlightAction, __umbraAltSpaceBound, __umbraKey -ErrorAction SilentlyContinue
+}
+
 Remove-Variable -Name __predictionSource, __sensitiveHistoryPattern, __historyHandler, __psrlOpts -ErrorAction SilentlyContinue

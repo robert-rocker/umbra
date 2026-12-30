@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/robert-rocker/umbra/pkg/umbra"
-	"github.com/robert-rocker/umbra/pkg/umbra/runtime"
 )
 
 func runCheat(args []string, stdout, stderr io.Writer, newEng engineFactory) int {
@@ -18,13 +17,10 @@ func runCheat(args []string, stdout, stderr io.Writer, newEng engineFactory) int
 	fs.SetOutput(stderr)
 
 	online := fs.Bool("online", false, "opt in to live cheat.sh lookup for the query")
-	insert := fs.Bool("insert", false, "print only the selected command (used by Alt+/ and Ctrl+/ shell hotkeys)")
+	insert := fs.Bool("insert", false, "print only the selected command (used by Alt+Space / Alt+/ / Ctrl+/ shell hotkeys)")
 	categoryFlag := fs.String("category", "", "filter category: all, umbra, tools, keys, tldr, or custom")
 	themeFlag := fs.String("theme", "", "theme variant for Spotlight modal (umbra, void, or lux)")
-	jsonOut := fs.Bool("json", false, "emit machine-readable JSON")
-	manifestDir := fs.String("manifest-dir", "", "override embedded manifests")
-	homeDir := fs.String("home-dir", "", "override target home directory")
-	stateDir := fs.String("state-dir", "", "override state directory")
+	cf := bindCommonFlags(fs, false, true)
 
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -44,19 +40,13 @@ func runCheat(args []string, stdout, stderr io.Writer, newEng engineFactory) int
 	}
 	query := strings.TrimSpace(strings.Join(fs.Args(), " "))
 
-	opts := runtime.Options{
-		ManifestDir: *manifestDir,
-		HomeDir:     *homeDir,
-		StateDir:    *stateDir,
-	}
-	eng, err := newEng(opts)
-	if err != nil {
-		fmt.Fprintf(stderr, "umbra cheat: %v\n", err)
+	eng, ok := cf.openEngine(newEng, stderr, "umbra cheat")
+	if !ok {
 		return 1
 	}
 
 	// JSON mode: direct CLI query without launching the modal.
-	if *jsonOut {
+	if cf.json() {
 		if *online && query != "" {
 			entry, err := eng.CheatLookup(context.Background(), query, true)
 			if err != nil {
@@ -105,14 +95,14 @@ func runCheat(args []string, stdout, stderr io.Writer, newEng engineFactory) int
 		if *online {
 			tuiArgs = append(tuiArgs, "--online")
 		}
-		if *manifestDir != "" {
-			tuiArgs = append(tuiArgs, "--manifest-dir", *manifestDir)
+		if *cf.manifestDir != "" {
+			tuiArgs = append(tuiArgs, "--manifest-dir", *cf.manifestDir)
 		}
-		if *homeDir != "" {
-			tuiArgs = append(tuiArgs, "--home-dir", *homeDir)
+		if *cf.homeDir != "" {
+			tuiArgs = append(tuiArgs, "--home-dir", *cf.homeDir)
 		}
-		if *stateDir != "" {
-			tuiArgs = append(tuiArgs, "--state-dir", *stateDir)
+		if *cf.stateDir != "" {
+			tuiArgs = append(tuiArgs, "--state-dir", *cf.stateDir)
 		}
 		var outFile string
 		if *insert {

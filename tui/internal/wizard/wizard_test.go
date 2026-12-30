@@ -122,3 +122,17 @@ func TestWizardSpanishAndQuitAbort(t *testing.T) {
 		t.Fatalf("expected q to mark Aborted and return tea.Quit")
 	}
 }
+
+func TestWizardPromptPreselection(t *testing.T) {
+	eng := linuxEngine(false)
+	m := New(Config{Engine: eng, Lang: i18n.EN, Prompt: umbra.PromptOrbit})
+	m = drive(m, m.Init()())
+	if m.prompts()[m.promptIdx] != umbra.PromptOrbit {
+		t.Fatalf("promptIdx = %d (%v), want orbit", m.promptIdx, m.prompts()[m.promptIdx])
+	}
+	m = until(t, m, ScreenPrompt)
+	m = enter(m)
+	if m.man.Prompt != umbra.PromptOrbit {
+		t.Fatalf("man.Prompt = %v, want orbit", m.man.Prompt)
+	}
+}

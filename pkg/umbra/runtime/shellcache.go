@@ -103,3 +103,9 @@ func RefreshShellCache(ctx context.Context, r providers.Runner, homeDir string, 
 	}
 	return written
 }
+
+// refreshShellArtifacts regenerates both version-keyed shell init caches and command hints.
+func (e *engine) refreshShellArtifacts(ctx context.Context, r providers.Runner, homeDir string) {
+	RefreshShellCache(ctx, r, homeDir, false)
+	_ = RefreshCommandHints(homeDir, e.bundle.Tools.Tools)
+}
