@@ -432,7 +432,8 @@ func TestOpenTUIIgnoresANonExecutableNextToUmbra(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, _ = openTUI(func(n string) (string, error) { return "/opt/bin/" + n, nil }, func() bool { return true })
-	if want, _ := filepath.EvalSymlinks(filepath.Join(dir, "umbra-tui")); got != want {
+	want, _ := filepath.EvalSymlinks(filepath.Join(dir, "umbra-tui"))
+	if gotReal, _ := filepath.EvalSymlinks(got); gotReal != want {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 }
